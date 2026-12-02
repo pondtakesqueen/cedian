@@ -39,6 +39,8 @@ for (let run = 0; run < runs; run++) {
       // Cmd+N is Cedian's new thread, so open the folder's README through Quick Open instead.
       await window.keyboard.press(process.platform === "darwin" ? "Meta+P" : "Control+P");
       await window.keyboard.type("README.md");
+      // Enter before Quick Open lists the file opens nothing (the editor wait then timed out).
+      await window.getByText("README.md", { exact: true }).and(window.locator(".quick-input-list *")).first().waitFor({ timeout: 30_000 });
       await window.keyboard.press("Enter");
       const editor = window.locator(".monaco-editor .view-lines").first();
       await editor.waitFor({ state: "visible" });
