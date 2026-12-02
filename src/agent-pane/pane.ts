@@ -141,6 +141,9 @@ export const SIDE_PERMISSION = "read-only";
 const ISSUES = "/issues";
 const ISSUES_ENTRY: CommandEntry = { name: "issues", description: "The repository's issues: read, comment, close, or start a thread on one", kind: "command", source: "user" };
 
+/** Notices about one thread or a new run that `reduce` alone takes in: one that leaves the state as it was is someone else's. */
+const THREAD_NOTICES: ReadonlySet<Notice["kind"]> = new Set(["blocks", "text", "caught", "status", "review", "notes", "preparing", "started", "forked", "error"]);
+
 /** The thread picker's value for the project chat. */
 export const CHAT = "@chat";
 
@@ -237,6 +240,23 @@ export class AgentPane {
   private readonly offPicker: () => void;
   private readonly unstick: () => void;
   private readonly undock: () => void;
+  /**
+   * What the header, composer and queue were last drawn from. A notice that leaves them the same
+   * leaves their elements in place, so a menu open on a chip, a press on a button and the focus
+   * survive a streaming answer (each token used to draw them all again).
+   */
+  private drawnTop?: string;
+  private drawnMeta?: string;
+  private headTop?: HTMLElement;
+  private headMeta?: HTMLElement;
+  private drawnComposer?: string;
+  private drawnQueue?: string;
+  /** Counts the daemon's model and permission lists, so a new one draws the chips again. */
+  private choicesSeen = 0;
+  /** The pane takes no room (a hidden view, a stashed block): it draws once it shows again. */
+  private hidden = false;
+  private stale = false;
+  private readonly unwatchSize: () => void;
 
   constructor(private readonly doc: Document, private readonly wire: Wire<Request, Notice>, private readonly host: PaneHost) {
     this.state = openState(host.cwd);
@@ -266,6 +286,7 @@ export class AgentPane {
     dock.append(this.queue, composer);
     this.root.append(this.header, this.log, dock);
     this.undock = dockUnder(this.root, this.log, dock);
+    this.unwatchSize = this.watchSize();
     this.findBar = new FindBar(doc, this.root, this.log, () => this.input.focus());
     this.input.addEventListener("input", () => this.typed());
     this.input.addEventListener("keydown", (e) => this.key(e));
@@ -298,6 +319,7 @@ export class AgentPane {
     this.offPicker();
     this.unstick();
     this.undock();
+    this.unwatchSize();
     if (this.state.thread) this.wire.request({ op: "close", thread: this.state.thread });
   }
 
@@ -553,8 +575,11 @@ export class AgentPane {
 
   private notice(n: Notice): void {
     const before = this.state;
+    const shipBefore = this.ship;
     this.state = reduce(this.state, n);
     this.ship = this.state.thread ? shipNotice(this.ship, this.state.thread, n) : this.ship;
+    // Another thread's notice, or another project's list, changes nothing here: nothing to draw.
+    if (this.state === before && this.ship === shipBefore && (THREAD_NOTICES.has(n.kind) || (n.kind === "threads" && n.cwd !== this.host.cwd))) return;
     switch (n.kind) {
       case "welcome":
         this.capabilities = "Ok" in n.cedia ? n.cedia.Ok.capabilities : [];
@@ -573,6 +598,7 @@ export class AgentPane {
         }
         break;
       case "choices":
+        this.choicesSeen++;
         if (n.models) this.models = n.models;
         if (n.permissions) this.permissions = n.permissions;
         this.defaults();
@@ -673,7 +699,9 @@ export class AgentPane {
         }
         break;
     }
-    this.render();
+    // Streamed text and blocks change the conversation and what the header counts; the cards
+    // below it are drawn from the thread's row, its review and git, which other notices bring.
+    this.render(n.kind === "text" || n.kind === "blocks");
     if (n.kind === "threads") this.followRepository();
     if (n.kind === "blocks" || n.kind === "text") this.drawn(n.thread);
   }
@@ -1004,11 +1032,40 @@ export class AgentPane {
 
   // ---- drawing ----
 
-  private render(): void {
+  private render(conversationOnly = false): void {
+    if (this.hidden) {
+      this.stale = true;
+      return;
+    }
+    this.stale = false;
+    // Read before anything is written, so the read costs no layout of its own.
+    const nearBottom = this.log.scrollHeight - this.log.scrollTop - this.log.clientHeight < 40;
     this.renderHeader();
-    this.renderLog();
+    if (conversationOnly && this.state.thread && this.drawnThread === this.state.thread) this.renderConversation(nearBottom);
+    else this.renderLog(nearBottom);
     this.renderQueue();
     this.renderComposer();
+  }
+
+  /** Follows whether the pane takes room; one that shows again draws what came while it was hidden. */
+  private watchSize(): () => void {
+    const Observer = this.doc.defaultView?.ResizeObserver ?? globalThis.ResizeObserver;
+    if (!Observer) return () => {};
+    const observer = new Observer((entries) => {
+      const box = entries.at(-1)?.contentRect;
+      if (!box) return;
+      this.hidden = box.width === 0 && box.height === 0;
+      if (!this.hidden && this.stale) this.render();
+    });
+    observer.observe(this.root);
+    return () => observer.disconnect();
+  }
+
+  /** Only the conversation, as a streamed answer grows it. */
+  private renderConversation(nearBottom: boolean): void {
+    this.itemsView.update(items(visibleBlocks(withoutTriage(this.state.view.blocks as Block[]), this.viewMode)));
+    if (nearBottom) this.log.scrollTop = this.log.scrollHeight;
+    this.findBar.refresh();
   }
 
   /**
@@ -1016,7 +1073,48 @@ export class AgentPane {
    * under it what it works on and what it has cost: branch, PR, context, run cost, and the view.
    */
   private renderHeader(): void {
-    if (this.sideOf) return this.renderSideHeader();
+    const v = this.state.view;
+    const open = this.state.thread ? this.threads.find((t) => t.id === this.state.thread) : undefined;
+    // Each row is drawn again only when what it shows changed: the cost going up as an answer
+    // streams leaves the thread picker (and a menu open on it) alone.
+    const top = JSON.stringify([
+      this.sideOf?.title,
+      this.chat,
+      this.state.thread,
+      this.state.status,
+      this.state.info?.title,
+      this.state.info?.task,
+      // The picker's rows in their order, not each row's time: a running thread's list comes again
+      // every second or so, and an open picker would close each time.
+      threadList(this.threads).map((t) => [t.id, t.title, t.task, t.status, t.needs_you, t.profile]),
+    ]);
+    const meta = JSON.stringify([
+      this.sideOf?.title,
+      this.state.thread,
+      this.git,
+      this.gitOpen,
+      open?.id,
+      open?.pr,
+      open?.pr_unwatched,
+      v.context,
+      v.runCost,
+      currentModel(v.blocks as Block[], this.state.info),
+      this.choicesSeen,
+      this.viewMode,
+    ]);
+    if (top !== this.drawnTop || !this.headTop) {
+      this.drawnTop = top;
+      this.headTop = this.sideOf ? this.sideTopRow() : this.topRow();
+    }
+    if (meta !== this.drawnMeta || !this.headMeta) {
+      this.drawnMeta = meta;
+      this.headMeta = this.sideOf ? this.sideMetaRow() : this.metaRow(open);
+    }
+    if (this.header.firstChild !== this.headTop || this.header.lastChild !== this.headMeta) this.header.replaceChildren(this.headTop, this.headMeta);
+  }
+
+  /** The thread (its picker, read as a title), how it stands, and the window buttons. */
+  private topRow(): HTMLElement {
     const d = this.doc;
     const top = el(d, "div", "r1");
     const picker = el(d, "label", "picker");
@@ -1024,9 +1122,14 @@ export class AgentPane {
     top.append(picker, ...this.statusPill());
     if (this.host.float) top.append(this.iconButton("float", "Float over the window", () => this.float(), "float"));
     if (this.host.popOut) top.append(this.iconButton("popOut", "Open in new window", () => this.popOut(), "pop"));
+    return top;
+  }
+
+  /** What the thread works on and what it has cost: branch, PR, context, run cost, and the view. */
+  private metaRow(open: ThreadInfo | undefined): HTMLElement {
+    const d = this.doc;
     const meta = el(d, "div", "r2");
     if (this.state.thread && this.git && typeof this.git !== "string") meta.append(this.branchChip(this.git));
-    const open = this.state.thread ? this.threads.find((t) => t.id === this.state.thread) : undefined;
     if (open?.pr) {
       meta.append(this.prChip(open.pr));
       if (open.pr.state === "open") meta.append(this.watchButton(open.id, false));
@@ -1035,7 +1138,7 @@ export class AgentPane {
     if (ring) meta.append(ring);
     if (this.state.view.runCost > 0) meta.append(el(d, "span", "meta m cost", `$${this.state.view.runCost.toFixed(2)}`));
     meta.append(el(d, "span", "sp"), this.viewButton());
-    this.header.replaceChildren(top, meta);
+    return meta;
   }
 
   /** The thread picker: the project chat, a new thread, then the threads by what they need. */
@@ -1147,9 +1250,8 @@ export class AgentPane {
     return mode;
   }
 
-  private renderLog(): void {
+  private renderLog(nearBottom: boolean): void {
     const d = this.doc;
-    const nearBottom = this.log.scrollHeight - this.log.scrollTop - this.log.clientHeight < 40;
     const parts: HTMLElement[] = [];
     if (!this.state.thread) {
       const hint = this.chat ? "Project chat: say what you want done, and the coordinator splits it up and opens a thread for each part" : "New thread: type what you want done below";
@@ -1683,6 +1785,9 @@ export class AgentPane {
     const d = this.doc;
     const thread = this.state.thread;
     const waiting = thread ? queued(this.state.info) : [];
+    const drawn = JSON.stringify([thread, this.cwd, waiting, this.asking?.thread, this.asking?.cost, this.asking?.text]);
+    if (drawn === this.drawnQueue) return;
+    this.drawnQueue = drawn;
     this.queue.replaceChildren();
     if (this.asking?.cost && this.asking.thread === thread) this.queue.append(this.coldBanner(this.asking.cost, this.asking.text));
     if (!thread || waiting.length === 0) return;
@@ -1747,18 +1852,23 @@ export class AgentPane {
   }
 
   /** A side chat's header: what it is beside, and its state; it moves to no other thread. */
-  private renderSideHeader(): void {
+  private sideTopRow(): HTMLElement {
     const d = this.doc;
     const label = el(d, "span", "side-label");
     label.textContent = `Side chat · ${this.sideOf!.title}`;
     label.title = "Read-only: it sees the thread as it stood, changes nothing, and is thrown away when closed";
     const top = el(d, "div", "r1");
     top.append(label, ...this.statusPill());
+    return top;
+  }
+
+  private sideMetaRow(): HTMLElement {
+    const d = this.doc;
     const meta = el(d, "div", "r2");
     const ring = this.contextRing();
     if (ring) meta.append(ring);
     meta.append(el(d, "span", "sp"), this.viewButton());
-    this.header.replaceChildren(top, meta);
+    return meta;
   }
 
   private openPicker(): void {
@@ -1815,10 +1925,32 @@ export class AgentPane {
         const shown = effort.selectedOptions[0]?.textContent ?? "";
         const pill = this.chips.querySelector<HTMLElement>(".pill.model");
         if (pill) pill.title = pill.title.replace(/(Effort \([^)]*\): ).*$/, `$1${shown}`);
+        // Drawn as it stands: the next notice leaves the slider in the person's hand.
+        this.drawnComposer = this.composerSignature();
       },
       onClose: () => this.closePicker(true),
     });
     composer.append(panel);
+  }
+
+  /** Everything the composer's attachments, chips and model picker are drawn from. */
+  private composerSignature(): string {
+    const info = this.state.info;
+    return JSON.stringify([
+      this.sideOf?.title,
+      this.state.thread,
+      this.images,
+      [...this.labels],
+      this.capabilities,
+      this.choicesSeen,
+      this.choices,
+      [...this.chosen],
+      this.picker,
+      this.pickerQuery,
+      this.pickerTab,
+      this.state.thread ? currentModel(this.state.view.blocks as Block[], info) : undefined,
+      this.state.thread ? threadPermission(info) : undefined,
+    ]);
   }
 
   /** A composer picker as a pill: an icon, the native select (keyboard and VoiceOver as is), a chevron. */
@@ -1855,6 +1987,9 @@ export class AgentPane {
     const running = isRunning(this.state);
     this.input.placeholder = running ? "Your message waits for the agent's next turn" : this.sideOf ? "Ask about this thread: read-only, and nothing here goes back to it" : this.state.thread ? "Ask anything, @tag files/folders, or use / to show available commands" : "Ask anything, @tag files/folders, or use / to show available commands";
     this.renderSend();
+    const drawn = this.composerSignature();
+    if (drawn === this.drawnComposer) return;
+    this.drawnComposer = drawn;
     this.attachments.replaceChildren(
       ...this.images.map((path) => {
         const chip = el(d, "span", "tag");
@@ -1932,7 +2067,10 @@ export class AgentPane {
       const box = el(d, "input");
       box.type = "checkbox";
       box.checked = this.choices.worktree;
-      box.addEventListener("change", () => (this.choices.worktree = box.checked));
+      box.addEventListener("change", () => {
+        this.choices.worktree = box.checked;
+        this.drawnComposer = this.composerSignature();
+      });
       label.append(box, el(d, "span", "", "New worktree"));
       start.push(label);
     }
