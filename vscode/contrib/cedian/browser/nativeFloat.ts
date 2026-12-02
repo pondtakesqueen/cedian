@@ -11,6 +11,7 @@ import type { IBrowserViewModel } from '../../browserView/common/browserView.js'
 import type { BrowserEditorInput } from '../../browserView/common/browserEditorInput.js';
 import { BrowserOverlayManager } from '../../browserView/electron-browser/overlayManager.js';
 import type { Block } from './blocks/block.js';
+import { restorableBrowserUrl } from './blocks/layout.js';
 import { nativePageShown } from './blocks/pip.js';
 
 /** The native page floating over the window, when one does: the bridge counts it as held. */
@@ -29,6 +30,8 @@ export const NativeFloat = new class {
 
 /** How many still frames a block's place must hold before the live page goes back there. */
 const STILL_FRAMES = 3;
+/** Give consecutive gestures time to start before paying for screenshot capture and encoding. */
+const PICTURE_IDLE_MS = 350;
 
 /**
  * The native browser view as a floating block (spec §3.3 PiP). Electron draws the page above
@@ -52,19 +55,40 @@ export class NativeBrowserBlock implements Block {
 	private left = false;
 	private live = false;
 	private capturing = false;
+	private pictureTimer: number | undefined;
+	private pictureRevision = 0;
 	private frame: number | undefined;
 	private last = '';
 	private still = 0;
 	private readonly offs: (() => void)[] = [];
 	private readonly overlays = new BrowserOverlayManager(mainWindow);
+	private savedUrl: string | undefined;
 
-	constructor(private readonly input: BrowserEditorInput, private readonly model: IBrowserViewModel) {
+	constructor(private readonly input: BrowserEditorInput, private readonly model: IBrowserViewModel, restoredUrl: string | undefined, changed: () => void) {
+		this.savedUrl = restorableBrowserUrl(model.url) ?? restoredUrl;
+		const navigation = model.onDidNavigate(({ url }) => {
+			if (!this.left) {
+				this.savedUrl = restorableBrowserUrl(url);
+				this.pictureRevision++;
+				this.clearPicture();
+				this.schedulePicture();
+				changed();
+			}
+		});
+		this.offs.push(() => navigation.dispose());
+		const loading = model.onDidChangeLoadingState(({ loading }) => {
+			if (!loading) {
+				this.schedulePicture();
+			}
+		});
+		this.offs.push(() => loading.dispose());
 		const d = mainWindow.document;
 		this.root = d.createElement('div');
 		this.root.className = 'cedian-native-float';
 		this.shot = d.createElement('img');
 		this.shot.className = 'shot';
 		this.shot.alt = '';
+		this.shot.decoding = 'async';
 		this.shot.hidden = true;
 		this.root.append(this.shot);
 		const resize = new ResizeObserver(() => this.watch());
@@ -80,10 +104,11 @@ export class NativeBrowserBlock implements Block {
 			target.addEventListener(type, listener, true);
 			this.offs.push(() => target.removeEventListener(type, listener, true));
 		};
-		for (const type of ['pointerdown', 'pointermove', 'transitionrun', 'transitionend', 'animationstart', 'animationend']) {
+		for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'lostpointercapture', 'transitionrun', 'transitionend', 'animationstart', 'animationend']) {
 			on(d, type);
 		}
 		on(mainWindow, 'resize');
+		on(mainWindow, 'focus');
 		const overlaid = this.overlays.onDidChangeOverlayState(() => this.watch());
 		this.offs.push(() => { overlaid.dispose(); this.overlays.dispose(); });
 		NativeFloat.set(input);
@@ -91,6 +116,10 @@ export class NativeBrowserBlock implements Block {
 
 	title(): string {
 		return this.input.getName() || 'Browser';
+	}
+
+	get url(): string | undefined {
+		return this.savedUrl;
 	}
 
 	onTitle(listener: (title: string) => void): () => void {
@@ -114,6 +143,7 @@ export class NativeBrowserBlock implements Block {
 	leaving(): void {
 		this.left = true;
 		this.live = false;
+		this.cancelPicture();
 		if (this.frame !== undefined) {
 			mainWindow.cancelAnimationFrame(this.frame);
 			this.frame = undefined;
@@ -130,15 +160,15 @@ export class NativeBrowserBlock implements Block {
 	}
 
 	dispose(): void {
+		this.left = true;
+		this.cancelPicture();
 		for (const off of this.offs.splice(0)) {
 			off();
 		}
 		if (this.frame !== undefined) {
 			mainWindow.cancelAnimationFrame(this.frame);
 		}
-		if (this.shotUrl) {
-			URL.revokeObjectURL(this.shotUrl);
-		}
+		this.clearPicture();
 		if (NativeFloat.input === this.input) {
 			NativeFloat.set(undefined);
 		}
@@ -159,17 +189,25 @@ export class NativeBrowserBlock implements Block {
 		if (this.docking || this.left) {
 			return;
 		}
+		const card = this.root.closest<HTMLElement>('.cedian-pip');
+		// A held pointer can pause on a frame in the middle of a drag. Keep the native
+		// page out until the gesture ends; pointer-up/cancel will start watching again.
+		if (card?.matches('.dragging, .resizing')) {
+			if (this.live) {
+				this.toStill();
+			}
+			return;
+		}
 		const r = this.root.getBoundingClientRect();
 		const key = `${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)},${Math.round(r.height)}`;
 		// The card coming out (its clip uncovering it) holds its box still while it moves: the page
 		// waits for it, or it would show whole before the card is.
-		const card = this.root.closest<HTMLElement>('.cedian-pip');
 		const animating = !!card?.getAnimations().some(a => a.playState === 'running');
 		if (key !== this.last || animating) {
 			this.last = key;
 			this.still = 0;
 			if (this.live) {
-				void this.toStill();
+				this.toStill();
 			}
 		} else {
 			this.still++;
@@ -181,29 +219,73 @@ export class NativeBrowserBlock implements Block {
 		this.frame = mainWindow.requestAnimationFrame(() => this.tick());
 	}
 
-	/** The page hidden behind a still picture of itself, for as long as the block moves. */
-	private async toStill(): Promise<void> {
+	/** Hide the native view immediately, using the picture already prepared while idle. */
+	private toStill(): void {
 		this.live = false;
-		if (this.capturing) {
+		this.cancelPicture();
+		this.shot.hidden = !this.shotUrl;
+		void this.model.setVisible(false);
+	}
+
+	private cancelPicture(): void {
+		if (this.pictureTimer !== undefined) {
+			mainWindow.clearTimeout(this.pictureTimer);
+			this.pictureTimer = undefined;
+		}
+	}
+
+	private clearPicture(): void {
+		if (this.shotUrl) {
+			URL.revokeObjectURL(this.shotUrl);
+			this.shotUrl = undefined;
+			this.shot.removeAttribute('src');
+		}
+		this.shot.hidden = true;
+	}
+
+	private schedulePicture(): void {
+		this.cancelPicture();
+		if (!this.live || this.docking || this.left) {
 			return;
 		}
+		this.pictureTimer = mainWindow.setTimeout(() => {
+			this.pictureTimer = undefined;
+			if (this.live && !this.capturing && !this.root.closest('.cedian-window-blurred, .cedian-pip.dragging, .cedian-pip.resizing')) {
+				void this.cachePicture();
+			}
+		}, PICTURE_IDLE_MS);
+	}
+
+	private async cachePicture(): Promise<void> {
+		const revision = this.pictureRevision;
 		this.capturing = true;
 		try {
 			const picture = await this.model.captureScreenshot({ format: 'jpeg', quality: 70 });
+			if (!this.live || this.left || this.docking || revision !== this.pictureRevision) {
+				return;
+			}
 			const url = URL.createObjectURL(new Blob([picture.buffer.slice()], { type: 'image/jpeg' }));
+			const preview = mainWindow.document.createElement('img');
+			preview.src = url;
+			try {
+				await preview.decode();
+			} catch {
+				URL.revokeObjectURL(url);
+				return;
+			}
+			if (!this.live || this.left || this.docking || revision !== this.pictureRevision) {
+				URL.revokeObjectURL(url);
+				return;
+			}
 			if (this.shotUrl) {
 				URL.revokeObjectURL(this.shotUrl);
 			}
 			this.shotUrl = url;
 			this.shot.src = url;
 		} catch {
-			// No picture: the block shows its plain background while it moves.
+			// Keep the previous picture if the page has not changed.
 		} finally {
 			this.capturing = false;
-		}
-		if (!this.live && !this.docking) {
-			this.shot.hidden = false;
-			await this.model.setVisible(false);
 		}
 	}
 
@@ -215,13 +297,20 @@ export class NativeBrowserBlock implements Block {
 		const shown = this.root.isConnected && nativePageShown(r, { width: mainWindow.innerWidth, height: mainWindow.innerHeight }, stashed);
 		if (!shown) {
 			this.live = false;
+			this.cancelPicture();
 			void this.model.setVisible(false);
 			return;
 		}
 		if (this.overlays.getOverlappingOverlays(this.root).length) {
 			// Under a menu or the palette: the picture stays until it closes.
-			if (this.live || this.shot.hidden) {
-				void this.toStill();
+			if (this.live) {
+				this.toStill();
+			}
+			return;
+		}
+		if (this.live) {
+			if (!this.shotUrl && this.pictureTimer === undefined && !this.capturing) {
+				this.schedulePicture();
 			}
 			return;
 		}
@@ -234,9 +323,10 @@ export class NativeBrowserBlock implements Block {
 			height: r.height,
 			zoomFactor: getZoomFactor(mainWindow),
 			cornerRadius: 0,
-		}).then(() => this.left ? undefined : this.model.setVisible(true)).then(() => {
+		}).then(() => this.left || this.docking || !this.live ? undefined : this.model.setVisible(true)).then(() => {
 			if (this.live) {
 				this.shot.hidden = true;
+				this.schedulePicture();
 			}
 		});
 	}

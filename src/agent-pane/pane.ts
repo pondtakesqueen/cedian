@@ -17,7 +17,7 @@ import { firstTab, prListCard, type PrListTab } from "./pr-list.js";
 import { filterOf, issuesCard, issueTask, newIssuesUi, type IssuesUi } from "./issues.js";
 import { items } from "./items.js";
 import { ItemsView, setChildren } from "./render.js";
-import { dockUnder, stickToBottom } from "./stick.js";
+import { dockUnder, NEAR_BOTTOM, stickToBottom } from "./stick.js";
 import { icon, type IconName } from "./icons.js";
 import { modelPicker, pickerModels } from "./model-picker.js";
 import { cancel, confirmCommit, confirmPr, editDraft, idleShip, shipNotice, startCommit, startPr, type Ship } from "./ship.js";
@@ -42,6 +42,8 @@ export interface SideSource {
 export interface PaneHost {
   /** The window's project folder. */
   cwd: string;
+  /** Stable identity of this desktop composer inside the project. */
+  draftSlot?: string;
   /** Project files whose path matches, for `@`. */
   files(query: string): Promise<string[]>;
   /** Image files the person picks, and videos too when `video` (cedia takes them). */
@@ -172,6 +174,9 @@ export function threadSearch(threads: ThreadInfo[]): ThreadSearchItem[] {
   return [{ id: CHAT, label: "Project chat", description: coordinator ? statusLabel(coordinator.status) : "" }, ...rest.map(item)];
 }
 
+/** How long the composer waits after the last key before it saves the draft. */
+const DRAFT_SAVE_MS = 300;
+
 export class AgentPane {
   readonly root: HTMLElement;
   private threads: ThreadInfo[] = [];
@@ -230,6 +235,8 @@ export class AgentPane {
   private itemsView: ItemsView;
   /** The thread `itemsView` holds, so another thread starts from nothing drawn. */
   private drawnThread?: string;
+  /** Cancels the frame that draws the streamed text waiting to be drawn. */
+  private cancelStreamFrame?: () => void;
   private readonly queue: HTMLElement;
   private readonly pinned: HTMLElement;
   /** The pinned plan shows its steps, not only where it is; the person's choice, kept across threads. */
@@ -261,6 +268,9 @@ export class AgentPane {
   private hidden = false;
   private stale = false;
   private readonly unwatchSize: () => void;
+  private draftLoadedOrEdited = false;
+  private savedDraft: Draft | null = null;
+  private cancelDraftSave?: () => void;
 
   constructor(private readonly doc: Document, private readonly wire: Wire<Request, Notice>, private readonly host: PaneHost) {
     this.state = openState(host.cwd);
@@ -301,8 +311,13 @@ export class AgentPane {
       e.preventDefault();
       this.host.openUrl(a.getAttribute("href")!);
     });
-    this.findBar = new FindBar(doc, this.root, this.log, () => this.input.focus());
+    this.findBar = new FindBar(doc, this.root, this.log, () => this.input.focus(), () => this.itemsView.all());
+    // A long thread opens on its latest items; scrolling near the top draws the ones before.
+    this.log.addEventListener("scroll", () => {
+      if (this.log.scrollTop < this.log.clientHeight && this.itemsView.hidden > 0) this.itemsView.earlier();
+    }, { passive: true });
     this.input.addEventListener("input", () => this.typed());
+    this.input.addEventListener("blur", () => this.persistDraft());
     this.input.addEventListener("keydown", (e) => this.key(e));
     this.input.addEventListener("paste", (e) => {
       const files = [...(e.clipboardData?.files ?? [])].filter((f) => IMAGE_TYPES.includes(f.type) || (this.takesVideo() && VIDEO_TYPES.includes(f.type)));
@@ -323,14 +338,18 @@ export class AgentPane {
     // A pane opened after the daemon's welcome still needs what this cedia offers (the cold-cache
     // question asks only when cedia can price the prompt).
     if (wire.welcome?.kind === "welcome") this.capabilities = "Ok" in wire.welcome.cedia ? wire.welcome.cedia.Ok.capabilities : [];
+    if (host.draftSlot) wire.request({ op: "load_draft", cwd: host.cwd, slot: host.draftSlot });
     wire.request({ op: "threads", cwd: host.cwd });
     wire.request({ op: "commands", cwd: host.cwd });
     this.render();
   }
 
   dispose(): void {
+    this.persistDraft();
     this.off();
     this.offPicker();
+    this.clearStreamPaint();
+    this.findBar.close(false);
     this.unstick();
     this.undock();
     this.unwatchSize();
@@ -591,10 +610,27 @@ export class AgentPane {
     const before = this.state;
     const shipBefore = this.ship;
     this.state = reduce(this.state, n);
+    // Streamed text: the deltas of one frame are drawn together.
+    if (n.kind === "text") {
+      if (this.state !== before && n.thread === this.state.thread) this.queueStreamPaint();
+      this.drawn(n.thread);
+      return;
+    }
     this.ship = this.state.thread ? shipNotice(this.ship, this.state.thread, n) : this.ship;
     // Another thread's notice, or another project's list, changes nothing here: nothing to draw.
     if (this.state === before && this.ship === shipBefore && (THREAD_NOTICES.has(n.kind) || (n.kind === "threads" && n.cwd !== this.host.cwd))) return;
     switch (n.kind) {
+      case "composer_draft":
+        if (n.cwd === this.host.cwd && n.slot === this.host.draftSlot && !this.draftLoadedOrEdited) {
+          this.draftLoadedOrEdited = true;
+          this.savedDraft = n.draft ?? null;
+          if (n.draft) {
+            this.input.value = n.draft.text;
+            this.images = [...n.draft.images];
+            this.renderComposer();
+          }
+        }
+        return;
       case "welcome":
         this.capabilities = "Ok" in n.cedia ? n.cedia.Ok.capabilities : [];
         break;
@@ -713,11 +749,11 @@ export class AgentPane {
         }
         break;
     }
-    // Streamed text and blocks change the conversation and what the header counts; the cards
-    // below it are drawn from the thread's row, its review and git, which other notices bring.
-    this.render(n.kind === "text" || n.kind === "blocks");
+    // Blocks change the conversation and what the header counts; the cards below it are drawn
+    // from the thread's row, its review and git, which other notices bring.
+    this.render(n.kind === "blocks");
     if (n.kind === "threads") this.followRepository();
-    if (n.kind === "blocks" || n.kind === "text") this.drawn(n.thread);
+    if (n.kind === "blocks") this.drawn(n.thread);
   }
 
   /** Acks a thread's notice once the frame that shows it is painted (spec §3.9 credit). */
@@ -767,6 +803,40 @@ export class AgentPane {
 
   private get draft(): Draft {
     return { text: this.input.value, images: this.images };
+  }
+
+  /** What the composer holds now, as the daemon keeps it; undefined when that is what it last saved. */
+  private unsavedDraft(): Draft | null | undefined {
+    const { text, images } = this.asking && isEmpty(this.draft) ? this.asking : this.draft;
+    if (text === (this.savedDraft?.text ?? "") && images.length === (this.savedDraft?.images.length ?? 0)
+      && images.every((path, i) => this.savedDraft?.images[i] === path)) return undefined;
+    return text || images.length ? { text, images: [...images] } : null;
+  }
+
+  /**
+   * Saves the composer's draft a moment after the typing stops, not on each key: each save is a
+   * file the daemon writes. An edit counts at once, so a draft loaded late never replaces it.
+   */
+  private scheduleDraftSave(): void {
+    if (!this.host.draftSlot || this.unsavedDraft() === undefined) return;
+    this.draftLoadedOrEdited = true;
+    this.cancelDraftSave?.();
+    const view = this.doc.defaultView;
+    if (!view) return this.persistDraft();
+    const timer = view.setTimeout(() => this.persistDraft(), DRAFT_SAVE_MS);
+    this.cancelDraftSave = () => view.clearTimeout(timer);
+  }
+
+  /** Saves the draft now, when it changed since the last save. */
+  private persistDraft(): void {
+    this.cancelDraftSave?.();
+    this.cancelDraftSave = undefined;
+    const { cwd, draftSlot } = this.host;
+    const draft = this.unsavedDraft();
+    if (!draftSlot || draft === undefined) return;
+    this.draftLoadedOrEdited = true;
+    this.savedDraft = draft;
+    this.wire.request({ op: "save_draft", cwd, slot: draftSlot, draft });
   }
 
   private primary(): void {
@@ -975,6 +1045,8 @@ export class AgentPane {
     this.state = { ...this.state, error: undefined };
     this.closePopup();
     this.render();
+    // What was sent is no longer a draft: cleared now, not after the pause.
+    this.persistDraft();
   }
 
   private typed(): void {
@@ -1014,6 +1086,7 @@ export class AgentPane {
     this.input.value = next.text;
     this.input.setSelectionRange(next.cursor, next.cursor);
     this.closePopup();
+    this.renderSend();
     this.input.focus();
   }
 
@@ -1052,8 +1125,9 @@ export class AgentPane {
       return;
     }
     this.stale = false;
+    this.clearStreamPaint();
     // Read before anything is written, so the read costs no layout of its own.
-    const nearBottom = this.log.scrollHeight - this.log.scrollTop - this.log.clientHeight < 40;
+    const nearBottom = this.log.scrollHeight - this.log.scrollTop - this.log.clientHeight < NEAR_BOTTOM;
     this.renderHeader();
     if (conversationOnly && this.state.thread && this.drawnThread === this.state.thread) this.renderConversation(nearBottom);
     else this.renderLog(nearBottom);
@@ -1080,7 +1154,7 @@ export class AgentPane {
   private renderConversation(nearBottom: boolean): void {
     this.itemsView.update(items(visibleBlocks(withoutTriage(this.state.view.blocks as Block[]), this.viewMode)));
     if (nearBottom) this.log.scrollTop = this.log.scrollHeight;
-    this.findBar.refresh();
+    this.findBar.refreshIn(this.itemsView.changed);
   }
 
   /**
@@ -1265,15 +1339,35 @@ export class AgentPane {
     return mode;
   }
 
+  /** A streamed answer's text: the state is current on arrival; the conversation is drawn once a frame. */
+  private queueStreamPaint(): void {
+    if (this.cancelStreamFrame) return;
+    const view = this.doc.defaultView;
+    const paint = () => {
+      this.cancelStreamFrame = undefined;
+      this.render(true);
+    };
+    if (!view) return paint();
+    const frame = view.requestAnimationFrame(paint);
+    this.cancelStreamFrame = () => view.cancelAnimationFrame(frame);
+  }
+
+  private clearStreamPaint(): void {
+    this.cancelStreamFrame?.();
+    this.cancelStreamFrame = undefined;
+  }
+
   private renderLog(nearBottom: boolean): void {
     const d = this.doc;
     const parts: HTMLElement[] = [];
+    if (this.drawnThread !== this.state.thread) {
+      this.itemsView = new ItemsView(d);
+      this.drawnThread = this.state.thread;
+    }
     if (!this.state.thread) {
       const hint = this.chat ? "Project chat: say what you want done, and the coordinator splits it up and opens a thread for each part" : "New thread: type what you want done below";
       parts.push(el(d, "div", "empty", this.state.preparing ?? hint));
     } else {
-      // A new thread starts from no drawn items; the same thread reuses what is drawn.
-      if (this.drawnThread !== this.state.thread) (this.itemsView = new ItemsView(d)), (this.drawnThread = this.state.thread);
       parts.push(this.itemsView.update(items(visibleBlocks(withoutTriage(this.state.view.blocks as Block[]), this.viewMode))));
       if (!this.state.caught) parts.push(el(d, "div", "small loading", "Loading thread…"));
     }
@@ -2009,6 +2103,7 @@ export class AgentPane {
    * while it goes, else Send. Drawn again on each keystroke, so it never says Stop over a draft.
    */
   private renderSend(): void {
+    this.scheduleDraftSave();
     const d = this.doc;
     const running = isRunning(this.state);
     const stop = running && isEmpty(this.draft);

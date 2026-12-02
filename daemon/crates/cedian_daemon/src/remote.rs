@@ -590,6 +590,7 @@ fn window(
         }
         match socket.read() {
             Ok(Message::Text(text)) => match serde_json::from_str::<Request>(&text) {
+                Ok(Request::LoadDraft { .. } | Request::SaveDraft { .. }) => {}
                 Ok(request) => {
                     if let Some(recorder) = &recorder {
                         recorder.request(id, &request);

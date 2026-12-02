@@ -18,20 +18,45 @@ use crate::{
     McpAdd, McpServer, NewIssue, Notes, PrAction, PrList, PrView, Status, ThreadInfo,
 };
 
+/// Unsent contents of a desktop composer.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ComposerDraft {
+    pub text: String,
+    pub images: Vec<String>,
+}
+
 /// From the window to the daemon.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
+    LoadDraft {
+        cwd: PathBuf,
+        slot: String,
+    },
+    SaveDraft {
+        cwd: PathBuf,
+        slot: String,
+        draft: Option<ComposerDraft>,
+    },
     /// The project's threads, answered with `Notice::Threads`, and again whenever one changes.
-    Threads { cwd: PathBuf },
+    Threads {
+        cwd: PathBuf,
+    },
     /// A thread's history so far, then its lines as they arrive.
-    Open { cwd: PathBuf, thread: String },
+    Open {
+        cwd: PathBuf,
+        thread: String,
+    },
     /// The window drew one blocks or text notice of the thread. From a window's first ack of a
     /// thread on, the daemon keeps at most two of its notices undrawn there, merging the rest
     /// (spec §3.9); notices sent before that first ack are not counted.
-    Ack { thread: String },
+    Ack {
+        thread: String,
+    },
     /// No more lines for this thread.
-    Close { thread: String },
+    Close {
+        thread: String,
+    },
     /// One cedia run. With no thread it opens a new one, and the client is sent `Started` and
     /// then the run's lines.
     Prompt {
@@ -81,7 +106,9 @@ pub enum Request {
     },
     /// The `/` commands a run in the project can take (`cedia commands`), answered with
     /// `Notice::Commands` when this cedia lists them.
-    Commands { cwd: PathBuf },
+    Commands {
+        cwd: PathBuf,
+    },
     /// Where the spend went since `since` (`7d`, `30d` or a day, `YYYY-MM-DD`), in the project
     /// at `cwd` or, with none, every project (`cedia usage --json --since`), answered with
     /// `Notice::Usage` when this cedia offers `usage`.
@@ -137,7 +164,10 @@ pub enum Request {
     /// `threads.side`: a new thread whose conversation is `thread`'s as it stands now, even while
     /// it works, for asking about it without adding to it. Nothing runs until the person sends to
     /// it. The client is sent `SideChat`; it deletes the side chat when it closes it.
-    Side { cwd: PathBuf, thread: String },
+    Side {
+        cwd: PathBuf,
+        thread: String,
+    },
     /// A message the running thread sees at its next turn, with its images (`cedia threads send
     /// --image`), when cedia lists `threads.send-images`.
     Send {
@@ -178,7 +208,9 @@ pub enum Request {
         model: Option<String>,
     },
     /// Ends the thread's run.
-    Stop { thread: String },
+    Stop {
+        thread: String,
+    },
     /// Takes back messages the thread has not seen yet, through `cedia threads unsend`.
     Unsend {
         cwd: PathBuf,
@@ -217,17 +249,30 @@ pub enum Request {
     },
     /// Deletes the thread for good, its sub-threads and their logs, through `cedia threads
     /// delete`. Refused by cedia while it runs.
-    Delete { cwd: PathBuf, thread: String },
+    Delete {
+        cwd: PathBuf,
+        thread: String,
+    },
     /// The project's memory (`~/.cedia/projects/<slug>/memory.jsonl`), answered with
     /// `Notice::Memory`.
-    Memory { cwd: PathBuf },
+    Memory {
+        cwd: PathBuf,
+    },
     /// The files the project's threads changed, answered with `Notice::Outputs`.
-    Outputs { cwd: PathBuf },
+    Outputs {
+        cwd: PathBuf,
+    },
     /// The thread's changes since its first snapshot, answered with `Notice::Review`.
-    Review { cwd: PathBuf, thread: String },
+    Review {
+        cwd: PathBuf,
+        thread: String,
+    },
     /// The files the thread's latest turn changed (`cedia threads diff`), answered with
     /// `Notice::Turn`: the edited-files card under the turn, with Undo.
-    Turn { cwd: PathBuf, thread: String },
+    Turn {
+        cwd: PathBuf,
+        thread: String,
+    },
     /// A decision on one hunk of the thread's review, answered with the review again.
     Decide {
         cwd: PathBuf,
@@ -244,10 +289,16 @@ pub enum Request {
     },
     /// Sends the thread's draft and still-open line comments as one message (queued when it
     /// runs, else a run) and marks them sent; the run's end marks each open or resolved.
-    SendComments { cwd: PathBuf, thread: String },
+    SendComments {
+        cwd: PathBuf,
+        thread: String,
+    },
     /// Reviews what the thread changed (`cedia review --thread --json`), when this cedia offers
     /// `code-review`. The review lands in the thread's `Notice::Notes`.
-    CodeReview { cwd: PathBuf, thread: String },
+    CodeReview {
+        cwd: PathBuf,
+        thread: String,
+    },
     /// Dismisses one finding of the thread's review, or takes the dismissal back.
     Dismiss {
         thread: String,
@@ -265,7 +316,9 @@ pub enum Request {
     /// What the Background tasks block lists beside the threads: the project's scheduled runs
     /// and the MCP servers cedia's settings name. Answered with `Notice::Background`, and again
     /// whenever the schedules change.
-    Background { cwd: PathBuf },
+    Background {
+        cwd: PathBuf,
+    },
     /// Pauses or resumes one scheduled run (`cedia schedules pause|resume`); every window
     /// showing the project's background gets `Notice::Background`.
     Schedule {
@@ -291,7 +344,10 @@ pub enum Request {
         action: GitAction,
     },
     /// The thread's pull request for the PR block, answered with `Notice::PrView`.
-    PrView { cwd: PathBuf, thread: String },
+    PrView {
+        cwd: PathBuf,
+        thread: String,
+    },
     /// Does `action` on the thread's pull request through `gh`, then answers `Notice::PrView`
     /// with `acted`; a refusal answers `Notice::Error` for the thread first.
     PrAct {
@@ -300,15 +356,26 @@ pub enum Request {
         action: PrAction,
     },
     /// The repository's open pull requests, answered with `Notice::Prs`.
-    Prs { cwd: PathBuf },
+    Prs {
+        cwd: PathBuf,
+    },
     /// Starts a thread that reviews PR `number`: a new worktree with the PR checked out
     /// (`gh pr checkout`), and a first run that reads it and says what it changes. The PR watch
     /// never acts on someone else's PR, so the thread does not push to it.
-    ReviewPr { cwd: PathBuf, number: u64 },
+    ReviewPr {
+        cwd: PathBuf,
+        number: u64,
+    },
     /// The repository's issues that `filter` picks, answered with `Notice::Issues`.
-    Issues { cwd: PathBuf, filter: IssueFilter },
+    Issues {
+        cwd: PathBuf,
+        filter: IssueFilter,
+    },
     /// One issue, answered with `Notice::Issue`.
-    Issue { cwd: PathBuf, number: u64 },
+    Issue {
+        cwd: PathBuf,
+        number: u64,
+    },
     /// Does `action` on issue `number` through `gh`, then answers `Notice::Issue` with it after.
     IssueAct {
         cwd: PathBuf,
@@ -316,7 +383,10 @@ pub enum Request {
         action: IssueAction,
     },
     /// Opens a new issue (`gh issue create`), answered with `Notice::Issue` for it.
-    NewIssue { cwd: PathBuf, issue: NewIssue },
+    NewIssue {
+        cwd: PathBuf,
+        issue: NewIssue,
+    },
     /// The end of a failed Actions run's log, answered with `Notice::PrLog`.
     PrLog {
         cwd: PathBuf,
@@ -326,7 +396,10 @@ pub enum Request {
     /// The window holds the project in `cwd`'s page in its native browser (`open`), or no longer
     /// does. While it does, the project's runs drive that page through the daemon's CDP bridge
     /// (`Notice::BrowserCdpOpen`). Unanswered.
-    BrowserNative { cwd: PathBuf, open: bool },
+    BrowserNative {
+        cwd: PathBuf,
+        open: bool,
+    },
     /// A DevTools message from the native page to bridge socket `conn`, or none when the page
     /// went and the socket should close. Unanswered.
     BrowserCdp {
@@ -337,7 +410,10 @@ pub enum Request {
     /// A message for the files `thread` changed in `cwd` (its worktree, else the project),
     /// drafted by its writer model (`cedia commit --thread --json`), answered with
     /// `Notice::CommitDraft`, when this cedia offers `commit`. Nothing is committed.
-    CommitDraft { cwd: PathBuf, thread: String },
+    CommitDraft {
+        cwd: PathBuf,
+        thread: String,
+    },
     /// Commits `files` of `thread` with the person's `message` (`cedia commit --message
     /// --file`), answered with `Notice::Committed`.
     Commit {
@@ -348,21 +424,34 @@ pub enum Request {
     },
     /// Where a pull request from `cwd` would go, or why it cannot (`cedia pr --check`),
     /// answered with `Notice::PrPlan`, when this cedia offers `pr`.
-    PrCheck { cwd: PathBuf, thread: String },
+    PrCheck {
+        cwd: PathBuf,
+        thread: String,
+    },
     /// Pushes `cwd`'s branch and opens its pull request (`cedia pr`), answered with
     /// `Notice::PrOpened`. Sent only after the person said yes to the plan.
-    Pr { cwd: PathBuf, thread: String },
+    Pr {
+        cwd: PathBuf,
+        thread: String,
+    },
     /// The person's MCP servers (`cedia mcp list --json`), answered with `Notice::Mcp`, when
     /// this cedia offers `mcp.manage`.
     McpList,
     /// Starts one server as a run would and lists its tools (`cedia mcp check`), answered with
     /// `Notice::McpChecked`.
-    McpCheck { name: String },
+    McpCheck {
+        name: String,
+    },
     /// Adds a server, or replaces the one of that name (`cedia mcp add`), answered with
     /// `Notice::Mcp`.
-    McpAdd { name: String, server: McpAdd },
+    McpAdd {
+        name: String,
+        server: McpAdd,
+    },
     /// Removes a server (`cedia mcp remove`), answered with `Notice::Mcp`.
-    McpRemove { name: String },
+    McpRemove {
+        name: String,
+    },
     /// cedia's model settings (`cedia settings get --json`): roles, fallback, media, efforts,
     /// quota and planning, answered with `Notice::CediaSettings`, when this cedia offers
     /// `settings.edit`.
@@ -387,7 +476,15 @@ pub enum Request {
     /// makes the folder when it is new, adds it to `desktop.projects`, then either carries the
     /// chat over (`cedia threads carry`, answered with `Notice::Carried`) or sends the thread
     /// its answer. Deny is an ordinary `Prompt` with the answer text.
-    AllowProject { cwd: PathBuf, thread: String },
+    AllowProject {
+        cwd: PathBuf,
+        thread: String,
+    },
+    /// Changes fields of one project's desktop layout. Null fields are removed.
+    PatchProjectLayout {
+        cwd: PathBuf,
+        changes: std::collections::BTreeMap<String, serde_json::Value>,
+    },
 }
 
 /// The roles a run adds around its writer, each cedia's flag: a model ref, `claude-code[:<model>]`
@@ -459,6 +556,11 @@ pub enum Decision {
 #[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Notice {
+    ComposerDraft {
+        cwd: PathBuf,
+        slot: String,
+        draft: Option<ComposerDraft>,
+    },
     /// The first notice on every connection.
     Welcome {
         daemon: String,

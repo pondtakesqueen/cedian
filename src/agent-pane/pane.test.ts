@@ -29,10 +29,48 @@ const type = (pane: AgentPane, text: string) => {
 };
 const enter = (pane: AgentPane) => pane.composer.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
 const tick = () => new Promise((r) => setTimeout(r, 0));
+const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
 const buttons = (root: HTMLElement, text: string) => [...root.querySelectorAll("button")].filter((b) => b.textContent === text);
 const labelled = (root: HTMLElement, name: string) => [...root.querySelectorAll("button")].filter((b) => b.getAttribute("aria-label") === name);
 
 describe("agent pane", () => {
+  it("coalesces text notices into one DOM mutation per frame", async () => {
+    const { pane, emit } = setup();
+    pane.openThread("t-1");
+    emit({ kind: "blocks", thread: "t-1", from: 0, blocks: [{ kind: "text", text: "one", streaming: true }], run_cost: 0 });
+    const answer = pane.root.querySelector(".ans")!;
+    emit({ kind: "text", thread: "t-1", index: 0, append: " two" });
+    emit({ kind: "text", thread: "t-1", index: 0, append: " three" });
+    expect(answer.textContent).toBe("one");
+    await frame();
+    expect(answer.textContent).toBe("one two three");
+    pane.dispose();
+  });
+  it("restores the matching composer draft and clears it when sent", () => {
+    const { pane, sent, emit } = setup({ draftSlot: "project" });
+    expect(sent).toContainEqual({ op: "load_draft", cwd: "/r", slot: "project" });
+    emit({ kind: "composer_draft", cwd: "/elsewhere", slot: "project", draft: { text: "other", images: [] } });
+    expect(pane.composer.value).toBe("");
+    const draft = { text: "unfinished", images: ["/tmp/shot.png"] };
+    emit({ kind: "composer_draft", cwd: "/r", slot: "project", draft });
+    expect(pane.composer.value).toBe(draft.text);
+    expect(pane.root.querySelector(".attachments")?.textContent ?? pane.root.textContent).toContain("shot.png");
+    expect(sent.some(r => r.op === "save_draft")).toBe(false);
+    enter(pane);
+    expect(sent).toContainEqual({ op: "save_draft", cwd: "/r", slot: "project", draft: null });
+  });
+
+  it("keeps typing that happens before the saved draft arrives", () => {
+    const { pane, sent, emit } = setup({ draftSlot: "project" });
+    type(pane, "new text");
+    emit({ kind: "composer_draft", cwd: "/r", slot: "project", draft: { text: "older", images: [] } });
+    expect(pane.composer.value).toBe("new text");
+    expect(sent.some((r) => r.op === "save_draft")).toBe(false);
+    // Saved once the typing pauses, or at once when the composer loses focus.
+    pane.composer.dispatchEvent(new Event("blur"));
+    expect(sent).toContainEqual({ op: "save_draft", cwd: "/r", slot: "project", draft: { text: "new text", images: [] } });
+  });
+
   it("watches the project's threads and starts a new one in a worktree", () => {
     const { pane, sent, emit, last } = setup();
     expect(sent).toEqual([{ op: "threads", cwd: "/r" }, { op: "commands", cwd: "/r" }]);
@@ -571,6 +609,50 @@ describe("agent pane", () => {
     expect(pane.root.querySelector(".cold")).toBeNull();
   });
 
+  it("appends a streaming answer in place without taking focus from the thread picker", async () => {
+    const { pane, emit } = setup();
+    pane.openThread("t-1");
+    emit({ kind: "blocks", thread: "t-1", from: 0, blocks: [{ kind: "text", text: "Find pa", streaming: true }], run_cost: 0 });
+    pane.find();
+    const input = pane.root.querySelector<HTMLInputElement>(".find input")!;
+    input.value = "parser";
+    input.dispatchEvent(new Event("input"));
+    const picker = pane.root.querySelector<HTMLSelectElement>("select.threads")!;
+    const answer = pane.root.querySelector(".ans")!;
+    picker.focus();
+
+    emit({ kind: "text", thread: "t-1", sub: null, index: 0, append: "rser" });
+    await frame();
+
+    expect(document.activeElement).toBe(picker);
+    expect(pane.root.querySelector(".ans")).toBe(answer);
+    expect(answer.textContent).toBe("Find parser");
+    expect(pane.root.querySelector(".find .count")?.textContent).toBe("1/1");
+
+    // A new snapshot may replace the streamed text, even with the original payload.
+    emit({ kind: "blocks", thread: "t-1", from: 0, blocks: [{ kind: "text", text: "Find pa", streaming: true }], run_cost: 0 });
+    expect(pane.root.querySelector(".ans")?.textContent).toBe("Find pa");
+    expect(pane.root.querySelector(".find .count")?.textContent).toBe("No results");
+    pane.dispose();
+    expect(pane.root.querySelector(".find")).toBeNull();
+  });
+
+  it("keeps hidden thinking up to date and supports text notices for earlier blocks", async () => {
+    const { pane, emit } = setup();
+    pane.openThread("t-1");
+    emit({ kind: "blocks", thread: "t-1", from: 0, blocks: [
+      { kind: "text", text: "answer", streaming: true },
+      { kind: "thinking", text: "one", streaming: true, ms: null },
+    ], run_cost: 0 });
+    emit({ kind: "text", thread: "t-1", index: 1, append: " more" });
+    expect(pane.root.querySelector(".thinkbody")).toBeNull();
+    emit({ kind: "text", thread: "t-1", index: 0, append: " explained" });
+    await frame();
+    expect(pane.root.querySelector(".ans")?.textContent).toBe("answer explained");
+    pane.cycleViewMode();
+    expect(pane.root.querySelector(".thinkbody")?.textContent).toBe("one more");
+  });
+
   it("⌘F opens find over the thread, and Escape gives the composer the focus back", () => {
     const { pane, emit } = setup();
     emit({ kind: "threads", cwd: "/r", threads: [info({ id: "t-1" })] });
@@ -714,7 +796,7 @@ describe("agent pane", () => {
     expect(pane.root.querySelector(".ubub")).not.toBe(user);
   });
 
-  it("streamed text arrives as appends: the answer grows, the rest stays drawn, then it settles", () => {
+  it("streamed text arrives as appends: the answer grows, the rest stays drawn, then it settles", async () => {
     const { pane, emit } = setup();
     emit({ kind: "threads", cwd: "/r", threads: [info({})] });
     pane.openThread("t-1");
@@ -722,6 +804,7 @@ describe("agent pane", () => {
     const user = pane.root.querySelector(".ubub")!;
     emit({ kind: "text", thread: "t-1", index: 2, append: " it" });
     emit({ kind: "text", thread: "t-2", index: 2, append: "!" });
+    await frame();
     expect(pane.root.querySelector(".ubub")).toBe(user);
     const answer = pane.root.querySelector(".ans")!;
     expect(answer.textContent).toBe("on it");

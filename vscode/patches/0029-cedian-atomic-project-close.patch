@@ -1,0 +1,539 @@
+diff --git a/src/vs/platform/lifecycle/electron-main/lifecycleMainService.ts b/src/vs/platform/lifecycle/electron-main/lifecycleMainService.ts
+--- a/src/vs/platform/lifecycle/electron-main/lifecycleMainService.ts
++++ b/src/vs/platform/lifecycle/electron-main/lifecycleMainService.ts
+@@ -145,6 +145,7 @@
+ 
+ 	/** Closes a code window through its normal shutdown handlers, returning false on veto. */
+ 	close(window: ICodeWindow, beforeClose?: () => Promise<void>): Promise<boolean>;
++	closeGroup(windows: readonly ICodeWindow[], restoreFocus: (window: ICodeWindow) => void): Promise<boolean>;
+ 
+ 	/**
+ 	 * Unload a window for the provided reason. All lifecycle event handlers are triggered.
+@@ -494,6 +495,51 @@
+ 		}));
+ 	}
+ 
++	private readonly groupedClose = new Set<number>();
++
++	async closeGroup(windows: readonly ICodeWindow[], restoreFocus: (window: ICodeWindow) => void): Promise<boolean> {
++		if (windows.some(window => this.groupedClose.has(window.id) || this.mapWindowIdToPendingUnload.has(window.id))) {
++			this.handleWindowUnloadVeto(true);
++			return false;
++		}
++		const reason = this._quitRequested ? UnloadReason.QUIT : UnloadReason.CLOSE;
++		const approved: ICodeWindow[] = [];
++		for (const window of windows) {
++			this.groupedClose.add(window.id);
++		}
++		try {
++			for (const window of windows) {
++				if (!window.win || window.win.isDestroyed() || !window.isReady) {
++					continue;
++				}
++				if (await this.onBeforeUnloadWindowInRenderer(window, reason, true)) {
++					this.handleWindowUnloadVeto(true);
++					return false;
++				}
++				approved.push(window);
++				restoreFocus(window);
++			}
++
++			for (const window of approved) {
++				if (window.win && !window.win.isDestroyed()) {
++					await this.onWillUnloadWindowInRenderer(window, reason);
++				}
++			}
++			approved.length = 0;
++			for (const window of windows) {
++				this.commitClose(window);
++			}
++			return true;
++		} finally {
++			for (const window of approved) {
++				window.send('vscode:onCancelUnload');
++			}
++			for (const window of windows) {
++				this.groupedClose.delete(window.id);
++			}
++		}
++	}
++
+ 	async close(window: ICodeWindow, beforeClose?: () => Promise<void>): Promise<boolean> {
+ 		if (await this.unload(window, UnloadReason.CLOSE)) {
+ 			return false;
+@@ -501,15 +547,19 @@
+ 		if (beforeClose) {
+ 			await beforeClose();
+ 		}
++		this.commitClose(window);
++		return true;
++	}
++
++	private commitClose(window: ICodeWindow): void {
+ 		if (!window.win || window.win.isDestroyed() || this.windowToCloseRequest.has(window.id)) {
+-			return true;
++			return;
+ 		}
+ 
+ 		this.windowToCloseRequest.add(window.id);
+ 		this.trace(`Lifecycle#onBeforeCloseWindow.fire() - window ID ${window.id}`);
+ 		this._onBeforeCloseWindow.fire(window);
+ 		window.close();
+-		return true;
+ 	}
+ 
+ 	async reload(window: ICodeWindow, cli?: NativeParsedArgs): Promise<void> {
+@@ -522,6 +572,9 @@
+ 	}
+ 
+ 	unload(window: ICodeWindow, reason: UnloadReason): Promise<boolean /* veto */> {
++		if (this.groupedClose.has(window.id)) {
++			return Promise.resolve(true);
++		}
+ 
+ 		// Ensure there is only 1 unload running at the same time
+ 		const pendingUnloadPromise = this.mapWindowIdToPendingUnload.get(window.id);
+@@ -584,7 +637,7 @@
+ 		}
+ 	}
+ 
+-	private onBeforeUnloadWindowInRenderer(window: ICodeWindow, reason: UnloadReason): Promise<boolean /* veto */> {
++	private onBeforeUnloadWindowInRenderer(window: ICodeWindow, reason: UnloadReason, grouped = false): Promise<boolean /* veto */> {
+ 		return new Promise<boolean>(resolve => {
+ 			const oneTimeEventToken = this.oneTimeListenerTokenGenerator++;
+ 			const okChannel = `vscode:ok${oneTimeEventToken}`;
+@@ -607,7 +660,7 @@
+ 			validatedIpcMain.on(okChannel, okListener);
+ 			validatedIpcMain.on(cancelChannel, cancelListener);
+ 
+-			window.send('vscode:onBeforeUnload', { okChannel, cancelChannel, reason });
++			window.send('vscode:onBeforeUnload', { okChannel, cancelChannel, reason, grouped });
+ 		});
+ 	}
+ 
+diff --git a/src/vs/platform/native/electron-main/nativeHostMainService.ts b/src/vs/platform/native/electron-main/nativeHostMainService.ts
+--- a/src/vs/platform/native/electron-main/nativeHostMainService.ts
++++ b/src/vs/platform/native/electron-main/nativeHostMainService.ts
+@@ -1204,6 +1204,9 @@
+ 			if (!isMacintosh || !source?.win || source.config?.isSessionsWindow) {
+ 				throw new Error('Project tabs require a Cedian workbench on macOS.');
+ 			}
++			if (isClosingProjectHost(source.win)) {
++				return;
++			}
+ 			const folder = this.projectTabFolder(root);
+ 			const existing = this.projectTabWindow(folder);
+ 			if (existing?.win) {
+@@ -1329,6 +1332,9 @@
+ 	async closeProjectTab(windowId: number | undefined, root: string, nextRoot?: string): Promise<boolean> {
+ 		return this.projectTabs.queue(async () => {
+ 			const target = this.projectTabWindow(this.projectTabFolder(root));
++			if (target?.win && isClosingProjectHost(target.win)) {
++				return false;
++			}
+ 			if (!target?.win) {
+ 				return true;
+ 			}
+diff --git a/src/vs/platform/windows/electron-main/windowImpl.ts b/src/vs/platform/windows/electron-main/windowImpl.ts
+--- a/src/vs/platform/windows/electron-main/windowImpl.ts
++++ b/src/vs/platform/windows/electron-main/windowImpl.ts
+@@ -888,19 +888,12 @@
+ 		if (active) {
+ 			ordered.push(active);
+ 		}
+-		for (const project of ordered) {
+-			if (!project.win) {
+-				continue;
+-			}
+-			// Keep the selected workbench visible. A custom dialog can reveal its owner if it needs input.
+-			if (!await this.lifecycleMainService.close(project, async () => {
+-				if (project !== active && project.win?.isVisible()) {
+-					active?.focus();
+-				}
+-			})) {
++		if (!await this.lifecycleMainService.closeGroup(ordered, project => {
++			if (project !== active && project.win?.isVisible()) {
+ 				active?.focus();
+-				return;
+-			}
++			}
++		})) {
++			active?.focus();
+ 		}
+ 	}
+ 
+diff --git a/src/vs/platform/windows/electron-main/windowsMainService.ts b/src/vs/platform/windows/electron-main/windowsMainService.ts
+--- a/src/vs/platform/windows/electron-main/windowsMainService.ts
++++ b/src/vs/platform/windows/electron-main/windowsMainService.ts
+@@ -40,7 +40,7 @@
+ import { IStateService } from '../../state/node/state.js';
+ import { AgentsWindowOpenSource, IAgentsWindowDraft, IAddRemoveFoldersRequest, INativeOpenFileRequest, INativeWindowConfiguration, IOpenEmptyWindowOptions, IPath, IPathsToWaitFor, isFileToOpen, isFolderToOpen, isWorkspaceToOpen, IWindowOpenable, IWindowSettings } from '../../window/common/window.js';
+ import { CodeWindow } from './windowImpl.js';
+-import { getFocusedProjectWindow, getActiveProjectWindow, getProjectWindowForWebContents, isHostedProjectWindow, startProjectNavigation } from './cedianProjectWindow.js';
++import { getFocusedProjectWindow, getActiveProjectWindow, getProjectWindowForWebContents, isClosingProjectHost, isHostedProjectWindow, startProjectNavigation } from './cedianProjectWindow.js';
+ import { IOpenConfiguration, IOpenEmptyConfiguration, IWindowsCountChangedEvent, IWindowsMainService, OpenContext, getLastFocused } from './windows.js';
+ import { findWindowOnExtensionDevelopmentPath, findWindowOnFile, findWindowOnWorkspaceOrFolder } from './windowsFinder.js';
+ import { IWindowState, WindowsStateHandler } from './windowsStateHandler.js';
+@@ -194,8 +194,8 @@
+ 	private readonly projectRestoreScheduler = this._register(new RunOnceScheduler(() => this.startNextProjectRestore(), 4000));
+ 
+ 	private startNextProjectRestore(): void {
+-		if (this.lifecycleMainService.quitRequested) {
+-			// Quit may be cancelled by a window. Resume the queue if it is.
++		if (this.lifecycleMainService.quitRequested || this.projectRestores.some(window => window.win && isClosingProjectHost(window.win))) {
++			// Resume if the close or quit request is cancelled.
+ 			this.projectRestoreScheduler.schedule(250);
+ 			return;
+ 		}
+diff --git a/src/vs/workbench/contrib/debug/browser/debugService.ts b/src/vs/workbench/contrib/debug/browser/debugService.ts
+--- a/src/vs/workbench/contrib/debug/browser/debugService.ts
++++ b/src/vs/workbench/contrib/debug/browser/debugService.ts
+@@ -197,12 +197,18 @@
+ 			});
+ 		}));
+ 
+-		this.disposables.add(this.lifecycleService.onBeforeShutdown(() => {
+-			for (const editor of editorService.editors) {
+-				// Editors will not be valid on window reload, so close them.
+-				if (editor.resource?.scheme === DEBUG_MEMORY_SCHEME) {
+-					editor.dispose();
+-				}
++		this.disposables.add(this.lifecycleService.onBeforeShutdown(event => {
++			const disposeMemoryEditors = () => {
++				for (const editor of editorService.editors) {
++					if (editor.resource?.scheme === DEBUG_MEMORY_SCHEME) {
++						editor.dispose();
++					}
++				}
++			};
++			if (event.deferUntilCommit) {
++				event.deferUntilCommit(disposeMemoryEditors);
++			} else {
++				disposeMemoryEditors();
+ 			}
+ 		}));
+ 
+diff --git a/src/vs/workbench/contrib/terminal/browser/terminalService.ts b/src/vs/workbench/contrib/terminal/browser/terminalService.ts
+--- a/src/vs/workbench/contrib/terminal/browser/terminalService.ts
++++ b/src/vs/workbench/contrib/terminal/browser/terminalService.ts
+@@ -42,7 +42,7 @@
+ import { ACTIVE_GROUP, ACTIVE_GROUP_TYPE, AUX_WINDOW_GROUP, AUX_WINDOW_GROUP_TYPE, IEditorService, SIDE_GROUP, SIDE_GROUP_TYPE } from '../../../services/editor/common/editorService.js';
+ import { IWorkbenchEnvironmentService } from '../../../services/environment/common/environmentService.js';
+ import { IExtensionService } from '../../../services/extensions/common/extensions.js';
+-import { ILifecycleService, ShutdownReason, StartupKind, WillShutdownEvent } from '../../../services/lifecycle/common/lifecycle.js';
++import { ILifecycleService, ShutdownCommit, ShutdownReason, StartupKind, WillShutdownEvent } from '../../../services/lifecycle/common/lifecycle.js';
+ import { IRemoteAgentService } from '../../../services/remote/common/remoteAgentService.js';
+ import { XtermTerminal } from './xterm/xtermTerminal.js';
+ import { TerminalInstance } from './terminalInstance.js';
+@@ -224,7 +224,7 @@
+ 		this._terminalHasBeenCreated = TerminalContextKeys.terminalHasBeenCreated.bindTo(this._contextKeyService);
+ 		this._terminalCountContextKey = TerminalContextKeys.count.bindTo(this._contextKeyService);
+ 
+-		this._register(_lifecycleService.onBeforeShutdown(async e => e.veto(this._onBeforeShutdown(e.reason), 'veto.terminal')));
++		this._register(_lifecycleService.onBeforeShutdown(async e => e.veto(this._onBeforeShutdown(e.reason, e.deferUntilCommit), 'veto.terminal')));
+ 		this._register(_lifecycleService.onWillShutdown(e => this._onWillShutdown(e)));
+ 
+ 		this._initializePrimaryBackend();
+@@ -617,17 +617,17 @@
+ 		});
+ 	}
+ 
+-	private _onBeforeShutdown(reason: ShutdownReason): MaybePromise<boolean> {
++	private _onBeforeShutdown(reason: ShutdownReason, deferUntilCommit?: ShutdownCommit): MaybePromise<boolean> {
+ 		// Never veto on web as this would block all windows from being closed. This disables
+ 		// process revive as we can't handle it on shutdown.
+ 		if (isWeb) {
+ 			this._isShuttingDown = true;
+ 			return false;
+ 		}
+-		return this._onBeforeShutdownAsync(reason);
+-	}
+-
+-	private async _onBeforeShutdownAsync(reason: ShutdownReason): Promise<boolean> {
++		return this._onBeforeShutdownAsync(reason, deferUntilCommit);
++	}
++
++	private async _onBeforeShutdownAsync(reason: ShutdownReason, deferUntilCommit?: ShutdownCommit): Promise<boolean> {
+ 		if (this.instances.length === 0) {
+ 			// No terminal instances, don't veto
+ 			return false;
+@@ -658,7 +658,11 @@
+ 					(this._terminalConfigurationService.config.confirmOnExit === 'hasChildProcesses' && this.foregroundInstances.some(e => e.hasChildProcesses))
+ 				);
+ 				if (hasDirtyInstances) {
+-					return this._onBeforeShutdownConfirmation(reason);
++					const veto = await this._showTerminalCloseConfirmation();
++					if (!veto) {
++						this.markShuttingDown(deferUntilCommit);
++					}
++					return veto;
+ 				}
+ 			}
+ 		} catch (err: unknown) {
+@@ -666,7 +670,7 @@
+ 			this._logService.warn('Exception occurred during terminal shutdown', err);
+ 		}
+ 
+-		this._isShuttingDown = true;
++		this.markShuttingDown(deferUntilCommit);
+ 
+ 		return false;
+ 	}
+@@ -692,14 +696,13 @@
+ 		}
+ 	}
+ 
+-	private async _onBeforeShutdownConfirmation(reason: ShutdownReason): Promise<boolean> {
+-		// veto if configured to show confirmation and the user chose not to exit
+-		const veto = await this._showTerminalCloseConfirmation();
+-		if (!veto) {
+-			this._isShuttingDown = true;
+-		}
+-
+-		return veto;
++	private markShuttingDown(deferUntilCommit?: ShutdownCommit): void {
++		const mark = () => { this._isShuttingDown = true; };
++		if (deferUntilCommit) {
++			deferUntilCommit(mark);
++		} else {
++			mark();
++		}
+ 	}
+ 
+ 	private _onWillShutdown(e: WillShutdownEvent): void {
+diff --git a/src/vs/workbench/services/lifecycle/common/lifecycle.ts b/src/vs/workbench/services/lifecycle/common/lifecycle.ts
+--- a/src/vs/workbench/services/lifecycle/common/lifecycle.ts
++++ b/src/vs/workbench/services/lifecycle/common/lifecycle.ts
+@@ -18,7 +18,12 @@
+  * Note: It is absolutely important to avoid long running promises if possible. Please try hard
+  * to return a boolean directly. Returning a promise has quite an impact on the shutdown sequence!
+  */
++export type ShutdownCommit = (run: () => void | Promise<void>) => void;
++
+ export interface BeforeShutdownEvent {
++
++	/** Defers destructive work until every project in the shared window has approved closing. */
++	readonly deferUntilCommit?: ShutdownCommit;
+ 
+ 	/**
+ 	 * The reason why the application will be shutting down.
+diff --git a/src/vs/workbench/services/lifecycle/electron-browser/lifecycleService.ts b/src/vs/workbench/services/lifecycle/electron-browser/lifecycleService.ts
+--- a/src/vs/workbench/services/lifecycle/electron-browser/lifecycleService.ts
++++ b/src/vs/workbench/services/lifecycle/electron-browser/lifecycleService.ts
+@@ -4,7 +4,7 @@
+  *--------------------------------------------------------------------------------------------*/
+ 
+ import { handleVetos } from '../../../../platform/lifecycle/common/lifecycle.js';
+-import { ShutdownReason, ILifecycleService, IWillShutdownEventJoiner, WillShutdownJoinerOrder } from '../common/lifecycle.js';
++import { ShutdownReason, ILifecycleService, IWillShutdownEventJoiner, ShutdownCommit, WillShutdownJoinerOrder } from '../common/lifecycle.js';
+ import { IStorageService } from '../../../../platform/storage/common/storage.js';
+ import { ipcRenderer } from '../../../../base/parts/sandbox/electron-browser/globals.js';
+ import { ILogService } from '../../../../platform/log/common/log.js';
+@@ -33,13 +33,21 @@
+ 	private registerListeners(): void {
+ 		const windowId = this.nativeHostService.windowId;
+ 
++		let deferredShutdown: (() => void | Promise<void>)[] = [];
++		ipcRenderer.on('vscode:onCancelUnload', () => {
++			deferredShutdown = [];
++			this._onShutdownVeto.fire();
++		});
++
+ 		// Main side indicates that window is about to unload, check for vetos
+ 		ipcRenderer.on('vscode:onBeforeUnload', async (event: unknown, ...args: unknown[]) => {
+-			const reply = args[0] as { okChannel: string; cancelChannel: string; reason: ShutdownReason };
++			const reply = args[0] as { okChannel: string; cancelChannel: string; reason: ShutdownReason; grouped?: boolean };
++			deferredShutdown = [];
+ 			this.logService.trace(`[lifecycle] onBeforeUnload (reason: ${reply.reason})`);
+ 
+ 			// trigger onBeforeShutdown events and veto collecting
+-			const veto = await this.handleBeforeShutdown(reply.reason);
++			const actions: (() => void | Promise<void>)[] = [];
++			const veto = await this.handleBeforeShutdown(reply.reason, reply.grouped ? action => actions.push(action) : undefined);
+ 
+ 			// veto: cancel unload
+ 			if (veto) {
+@@ -55,7 +63,10 @@
+ 			else {
+ 				this.logService.trace('[lifecycle] onBeforeUnload continues without veto');
+ 
+-				this.shutdownReason = reply.reason;
++				deferredShutdown = actions;
++				if (!reply.grouped) {
++					this.shutdownReason = reply.reason;
++				}
+ 				ipcRenderer.send(reply.okChannel, windowId);
+ 			}
+ 		});
+@@ -65,6 +76,17 @@
+ 			const reply = args[0] as { replyChannel: string; reason: ShutdownReason };
+ 			this.logService.trace(`[lifecycle] onWillUnload (reason: ${reply.reason})`);
+ 
++			this.shutdownReason = reply.reason;
++			const actions = deferredShutdown;
++			deferredShutdown = [];
++			for (const action of actions) {
++				try {
++					await action();
++				} catch (error) {
++					this.logService.error(error);
++				}
++			}
++
+ 			// trigger onWillShutdown events and joining
+ 			await this.handleWillShutdown(reply.reason);
+ 
+@@ -76,7 +98,7 @@
+ 		});
+ 	}
+ 
+-	protected async handleBeforeShutdown(reason: ShutdownReason): Promise<boolean> {
++	protected async handleBeforeShutdown(reason: ShutdownReason, deferUntilCommit?: ShutdownCommit): Promise<boolean> {
+ 		const logService = this.logService;
+ 
+ 		const vetos: (boolean | Promise<boolean>)[] = [];
+@@ -88,6 +110,7 @@
+ 		// before-shutdown event with veto support
+ 		this._onBeforeShutdown.fire({
+ 			reason,
++			deferUntilCommit,
+ 			veto(value, id) {
+ 				vetos.push(value);
+ 
+diff --git a/src/vs/workbench/services/workingCopy/common/workingCopyBackupTracker.ts b/src/vs/workbench/services/workingCopy/common/workingCopyBackupTracker.ts
+--- a/src/vs/workbench/services/workingCopy/common/workingCopyBackupTracker.ts
++++ b/src/vs/workbench/services/workingCopy/common/workingCopyBackupTracker.ts
+@@ -8,7 +8,7 @@
+ import { IWorkingCopyService } from './workingCopyService.js';
+ import { IWorkingCopy, IWorkingCopyIdentifier, WorkingCopyCapabilities } from './workingCopy.js';
+ import { ILogService } from '../../../../platform/log/common/log.js';
+-import { ShutdownReason, ILifecycleService, LifecyclePhase, InternalBeforeShutdownEvent } from '../../lifecycle/common/lifecycle.js';
++import { ShutdownCommit, ShutdownReason, ILifecycleService, LifecyclePhase, InternalBeforeShutdownEvent } from '../../lifecycle/common/lifecycle.js';
+ import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
+ import { IFilesConfigurationService } from '../../filesConfiguration/common/filesConfigurationService.js';
+ import { IWorkingCopyEditorHandler, IWorkingCopyEditorService } from './workingCopyEditorService.js';
+@@ -56,14 +56,14 @@
+ 		this._register(this.workingCopyService.onDidChangeContent(workingCopy => this.onDidChangeContent(workingCopy)));
+ 
+ 		// Lifecycle
+-		this._register(this.lifecycleService.onBeforeShutdown(event => (event as InternalBeforeShutdownEvent).finalVeto(() => this.onFinalBeforeShutdown(event.reason), 'veto.backups')));
++		this._register(this.lifecycleService.onBeforeShutdown(event => (event as InternalBeforeShutdownEvent).finalVeto(() => this.onFinalBeforeShutdown(event.reason, event.deferUntilCommit), 'veto.backups')));
+ 		this._register(this.lifecycleService.onWillShutdown(() => this.onWillShutdown()));
+ 
+ 		// Once a handler registers, restore backups
+ 		this._register(this.workingCopyEditorService.onDidRegisterHandler(handler => this.restoreBackups(handler)));
+ 	}
+ 
+-	protected abstract onFinalBeforeShutdown(reason: ShutdownReason): boolean | Promise<boolean>;
++	protected abstract onFinalBeforeShutdown(reason: ShutdownReason, deferUntilCommit?: ShutdownCommit): boolean | Promise<boolean>;
+ 
+ 	private onWillShutdown(): void {
+ 
+diff --git a/src/vs/workbench/services/workingCopy/electron-browser/workingCopyBackupTracker.ts b/src/vs/workbench/services/workingCopy/electron-browser/workingCopyBackupTracker.ts
+--- a/src/vs/workbench/services/workingCopy/electron-browser/workingCopyBackupTracker.ts
++++ b/src/vs/workbench/services/workingCopy/electron-browser/workingCopyBackupTracker.ts
+@@ -9,7 +9,7 @@
+ import { IFilesConfigurationService, AutoSaveMode } from '../../filesConfiguration/common/filesConfigurationService.js';
+ import { IWorkingCopyService } from '../common/workingCopyService.js';
+ import { IWorkingCopy, IWorkingCopyIdentifier, WorkingCopyCapabilities } from '../common/workingCopy.js';
+-import { ILifecycleService, ShutdownReason } from '../../lifecycle/common/lifecycle.js';
++import { ILifecycleService, ShutdownCommit, ShutdownReason } from '../../lifecycle/common/lifecycle.js';
+ import { ConfirmResult, IFileDialogService, IDialogService, getFileNamesMessage } from '../../../../platform/dialogs/common/dialogs.js';
+ import { WorkbenchState, IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
+ import { isMacintosh } from '../../../../base/common/platform.js';
+@@ -47,7 +47,7 @@
+ 		super(workingCopyBackupService, workingCopyService, logService, lifecycleService, filesConfigurationService, workingCopyEditorService, editorService);
+ 	}
+ 
+-	protected async onFinalBeforeShutdown(reason: ShutdownReason): Promise<boolean> {
++	protected async onFinalBeforeShutdown(reason: ShutdownReason, deferUntilCommit?: ShutdownCommit): Promise<boolean> {
+ 
+ 		// Important: we are about to shutdown and handle modified working copies
+ 		// and backups. We do not want any pending backup ops to interfer with
+@@ -70,7 +70,7 @@
+ 			// Modified working copies need treatment on shutdown
+ 			const modifiedWorkingCopies = this.workingCopyService.modifiedWorkingCopies;
+ 			if (modifiedWorkingCopies.length) {
+-				return await this.onBeforeShutdownWithModified(reason, modifiedWorkingCopies);
++				return await this.onBeforeShutdownWithModified(reason, modifiedWorkingCopies, deferUntilCommit);
+ 			}
+ 
+ 			// No modified working copies
+@@ -82,7 +82,7 @@
+ 		}
+ 	}
+ 
+-	protected async onBeforeShutdownWithModified(reason: ShutdownReason, modifiedWorkingCopies: readonly IWorkingCopy[]): Promise<boolean> {
++	protected async onBeforeShutdownWithModified(reason: ShutdownReason, modifiedWorkingCopies: readonly IWorkingCopy[], deferUntilCommit?: ShutdownCommit): Promise<boolean> {
+ 
+ 		// If auto save is enabled, save all non-untitled working copies
+ 		// and then check again for modified copies
+@@ -100,17 +100,17 @@
+ 			// If we still have modified working copies, we either have untitled ones or working copies that cannot be saved
+ 			const remainingModifiedWorkingCopies = this.workingCopyService.modifiedWorkingCopies;
+ 			if (remainingModifiedWorkingCopies.length) {
+-				return this.handleModifiedBeforeShutdown(remainingModifiedWorkingCopies, reason);
++				return this.handleModifiedBeforeShutdown(remainingModifiedWorkingCopies, reason, deferUntilCommit);
+ 			}
+ 
+ 			return this.noVeto([...modifiedWorkingCopies]); // no veto (modified auto-saved)
+ 		}
+ 
+ 		// Auto save is not enabled
+-		return this.handleModifiedBeforeShutdown(modifiedWorkingCopies, reason);
+-	}
+-
+-	private async handleModifiedBeforeShutdown(modifiedWorkingCopies: readonly IWorkingCopy[], reason: ShutdownReason): Promise<boolean> {
++		return this.handleModifiedBeforeShutdown(modifiedWorkingCopies, reason, deferUntilCommit);
++	}
++
++	private async handleModifiedBeforeShutdown(modifiedWorkingCopies: readonly IWorkingCopy[], reason: ShutdownReason, deferUntilCommit?: ShutdownCommit): Promise<boolean> {
+ 
+ 		// Trigger backup if configured and enabled for shutdown reason
+ 		let backups: IWorkingCopy[] = [];
+@@ -147,7 +147,7 @@
+ 		// the working copies that did not successfully backup
+ 
+ 		try {
+-			return await this.confirmBeforeShutdown(remainingModifiedWorkingCopies);
++			return await this.confirmBeforeShutdown(remainingModifiedWorkingCopies, deferUntilCommit);
+ 		} catch (error) {
+ 			if (this.environmentService.isExtensionDevelopment) {
+ 				this.logService.error(`[backup tracker] error saving or reverting modified working copies: ${error}`);
+@@ -291,7 +291,7 @@
+ 		return { backups, error };
+ 	}
+ 
+-	private async confirmBeforeShutdown(modifiedWorkingCopies: IWorkingCopy[]): Promise<boolean> {
++	private async confirmBeforeShutdown(modifiedWorkingCopies: IWorkingCopy[], deferUntilCommit?: ShutdownCommit): Promise<boolean> {
+ 
+ 		// Save
+ 		const confirm = await this.fileDialogService.showSaveConfirm(modifiedWorkingCopies.map(workingCopy => workingCopy.name));
+@@ -314,13 +314,20 @@
+ 
+ 		// Don't Save
+ 		else if (confirm === ConfirmResult.DONT_SAVE) {
+-			try {
+-				await this.doRevertAllBeforeShutdown(modifiedWorkingCopies);
+-			} catch (error) {
+-				this.logService.error(`[backup tracker] error reverting modified working copies: ${error}`); // do not block the shutdown on errors from revert
+-			}
+-
+-			return this.noVeto(modifiedWorkingCopies); // no veto (modified reverted)
++			const discard = async () => {
++				try {
++					await this.doRevertAllBeforeShutdown(modifiedWorkingCopies);
++				} catch (error) {
++					this.logService.error(`[backup tracker] error reverting modified working copies: ${error}`);
++				}
++				await this.noVeto(modifiedWorkingCopies);
++			};
++			if (deferUntilCommit) {
++				deferUntilCommit(discard);
++			} else {
++				await discard();
++			}
++			return false;
+ 		}
+ 
+ 		// Cancel

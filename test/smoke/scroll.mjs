@@ -88,6 +88,11 @@ export function bundle() {
       }
       view.update(items(blocks));
       await frame();
+      // Every block drawn (find does this), so the scroll below is the whole thread's.
+      const a0 = performance.now();
+      view.all?.();
+      await frame();
+      const allMs = performance.now() - a0;
       const max = log.scrollHeight - log.clientHeight;
       const deltas = [];
       last = await frame();
@@ -97,7 +102,7 @@ export function bundle() {
         deltas.push(t - last);
         last = t;
       }
-      return { idle, deltas, renderMs, updates, streamed, height: log.scrollHeight, nodes: log.querySelectorAll("*").length };
+      return { idle, deltas, renderMs, allMs, updates, streamed, height: log.scrollHeight, nodes: log.querySelectorAll("*").length };
     };`;
   return execFileSync(join(root, "node_modules/.bin/esbuild"), ["--bundle", "--format=iife", "--loader=ts"], {
     cwd: root,
@@ -124,6 +129,7 @@ export async function measureScroll(page, selector, { count = 10_000, frames = 6
     nodes: raw.nodes,
     heightPx: raw.height,
     renderMs: ms(raw.renderMs),
+    allMs: ms(raw.allMs),
     updateMs: ms(median(raw.updates)),
     refreshMs: ms(median(raw.idle)),
     medianFrameMs: ms(median(raw.deltas)),

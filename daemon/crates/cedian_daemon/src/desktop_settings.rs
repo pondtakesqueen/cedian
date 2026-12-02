@@ -2,7 +2,10 @@
 //! rest of it; cedian reads `desktop` and replaces the file atomically when one of its keys
 //! changes, leaving every other key and their order as they were.
 
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context as _, bail};
 use serde_json::{Map, Value};
@@ -35,6 +38,47 @@ pub fn read_desktop(path: &Path) -> anyhow::Result<Value> {
 
 /// Sets one key of `desktop`; `null` removes it. Returns the new `desktop`.
 pub fn set_desktop_key(path: &Path, key: &str, value: Value) -> anyhow::Result<Value> {
+    update_desktop(path, |desktop| apply_field(desktop, key.to_owned(), value))
+}
+
+/// Changes fields in the current on-disk project layout, preserving other projects and fields.
+pub fn patch_project_layout(
+    path: &Path,
+    cwd: &Path,
+    changes: BTreeMap<String, Value>,
+) -> anyhow::Result<Value> {
+    let key = cedian_index::project_slug(cwd);
+    update_desktop(path, |desktop| {
+        let mut layout = desktop
+            .remove("layout")
+            .and_then(|value| value.as_object().cloned())
+            .unwrap_or_default();
+        let mut project = layout
+            .remove(&key)
+            .and_then(|value| value.as_object().cloned())
+            .unwrap_or_default();
+        for (field, value) in changes {
+            apply_field(&mut project, field, value);
+        }
+        if !project.is_empty() {
+            layout.insert(key, Value::Object(project));
+        }
+        desktop.insert("layout".into(), Value::Object(layout));
+    })
+}
+
+fn apply_field(fields: &mut Map<String, Value>, key: String, value: Value) {
+    if value.is_null() {
+        fields.remove(&key);
+    } else {
+        fields.insert(key, value);
+    }
+}
+
+fn update_desktop(
+    path: &Path,
+    update: impl FnOnce(&mut Map<String, Value>),
+) -> anyhow::Result<Value> {
     let mut file = read_file(path)?;
     let desktop = file
         .entry("desktop")
@@ -42,11 +86,7 @@ pub fn set_desktop_key(path: &Path, key: &str, value: Value) -> anyhow::Result<V
     let Value::Object(desktop) = desktop else {
         bail!("`desktop` in {} is not an object", path.display());
     };
-    if value.is_null() {
-        desktop.remove(key);
-    } else {
-        desktop.insert(key.to_owned(), value);
-    }
+    update(desktop);
     let desktop = Value::Object(desktop.clone());
     let mut text = serde_json::to_string_pretty(&Value::Object(file))?;
     text.push('\n');
@@ -66,6 +106,34 @@ pub fn set_desktop_key(path: &Path, key: &str, value: Value) -> anyhow::Result<V
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn layout_patches_preserve_other_projects_and_named_layout_fields() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = settings_path(dir.path());
+        let patch = |cwd, field: &str, value| {
+            patch_project_layout(
+                &path,
+                Path::new(cwd),
+                BTreeMap::from([(field.into(), value)]),
+            )
+        };
+        let one = serde_json::json!([{"kind":"browser","url":"https://example.com/one"}]);
+        let two = serde_json::json!([{"kind":"browser","url":"https://example.com/two"}]);
+        patch("/one", "pip", one.clone())?;
+        patch("/two", "pip", two.clone())?;
+        patch("/one", "current", "Preview".into())?;
+        assert_eq!(
+            read_desktop(&path)?["layout"],
+            serde_json::json!({"one":{"pip":one,"current":"Preview"},"two":{"pip":two}})
+        );
+        patch("/one", "pip", Value::Null)?;
+        assert_eq!(
+            read_desktop(&path)?["layout"],
+            serde_json::json!({"one":{"current":"Preview"},"two":{"pip":two}})
+        );
+        Ok(())
+    }
 
     #[test]
     fn only_desktop_changes_and_the_rest_keeps_its_order() {

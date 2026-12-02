@@ -1,12 +1,10 @@
-// The curtain over a window that is loading (curtain.ts in the workbench contribution). Switching
-// project tabs loads the window again, and until Cedian has laid it out VS Code's own workbench
-// shows (its watermark, an activity bar, unstyled headers) and then jumps into Cedian's layout;
-// the old window, shutting down, drops Cedian's styling first. While the curtain is down every
-// part but the title bar is hidden (workbench.css), so the frame and the project tabs show and
-// the rest appears once, laid out. Blocks don't move while it is down: nothing pops in on load.
+// The workbench curtain masks layout restore and shutdown. The main editor area can be
+// revealed before the remaining parts once saved editor groups have finished restoring.
 
 /** On the main window's workbench while it loads or shuts down. */
 export const CURTAIN = "cedian-curtain";
+/** Exempts the restored editor area from the remaining curtain and fade. */
+export const PRIMARY_REVEALED = "cedian-primary-revealed";
 /** On it for one fade as the curtain lifts (with motion only). */
 export const LIFTING = "cedian-curtain-lifting";
 /** The longest the curtain stays down from the restore phase, whatever is still loading. */
@@ -18,8 +16,15 @@ export const curtainDown = (workbench: HTMLElement): boolean => workbench.classL
 
 /** Puts the curtain down. */
 export function lower(workbench: HTMLElement): void {
-  workbench.classList.remove(LIFTING);
+  workbench.classList.remove(LIFTING, PRIMARY_REVEALED);
   workbench.classList.add(CURTAIN);
+}
+
+/** Shows the restored editor area while the other parts stay covered. */
+export function revealPrimary(workbench: HTMLElement): boolean {
+  if (!curtainDown(workbench) || workbench.classList.contains(PRIMARY_REVEALED)) return false;
+  workbench.classList.add(PRIMARY_REVEALED);
+  return true;
 }
 
 /** Lifts it, fading the window in when it moves; true when it was down. */
@@ -28,7 +33,9 @@ export function lift(workbench: HTMLElement, fade: boolean, later: (run: () => v
   workbench.classList.remove(CURTAIN);
   if (fade) {
     workbench.classList.add(LIFTING);
-    later(() => workbench.classList.remove(LIFTING), LIFT_MS + 40);
+    later(() => workbench.classList.remove(LIFTING, PRIMARY_REVEALED), LIFT_MS + 40);
+  } else {
+    workbench.classList.remove(PRIMARY_REVEALED);
   }
   return true;
 }

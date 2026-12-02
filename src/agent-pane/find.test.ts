@@ -36,6 +36,17 @@ describe("findIn", () => {
 });
 
 describe("FindBar", () => {
+  it("reveals a match inside nested collapsed tool results", () => {
+    const pane = dom('<div class="log"><details><summary>Tools</summary><details><summary>Result</summary><p>needle</p></details></details></div>');
+    const bar = new FindBar(document, pane, pane.querySelector<HTMLElement>(".log")!);
+    bar.open();
+    const input = pane.querySelector<HTMLInputElement>(".find input")!;
+    input.value = "needle";
+    input.dispatchEvent(new Event("input"));
+    expect([...pane.querySelectorAll("details")].map((d) => d.open)).toEqual([true, true]);
+    bar.close();
+  });
+
   it("opens over the log, counts as you type, Enter and Shift+Enter move, Escape closes", () => {
     const pane = dom(`<div class="log"><p>one two</p><p>two three two</p></div>`);
     const log = pane.querySelector<HTMLElement>(".log")!;
@@ -66,5 +77,16 @@ describe("FindBar", () => {
     expect(pane.querySelector(".find")).toBeNull();
     expect(closed).toEqual([1]);
     expect(bar.isOpen).toBe(false);
+  });
+
+  it("draws what the log left out before it searches", () => {
+    const pane = dom(`<div class="log"><p>late</p></div>`);
+    const log = pane.querySelector<HTMLElement>(".log")!;
+    const bar = new FindBar(document, pane, log, () => {}, () => log.prepend(Object.assign(document.createElement("p"), { textContent: "early" })));
+    bar.open();
+    const input = pane.querySelector<HTMLInputElement>(".find input")!;
+    input.value = "early";
+    input.dispatchEvent(new Event("input"));
+    expect(pane.querySelector(".find .count")!.textContent).toBe("1/1");
   });
 });

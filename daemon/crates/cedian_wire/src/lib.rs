@@ -24,7 +24,8 @@ pub use issue::{
 pub use launch_agent::{LAUNCH_AGENT_LABEL, launch_agent_plist};
 pub use mcp::{McpAdd, McpServer, McpTarget, McpTransport};
 pub use message::{
-    Decision, Helpers, Notice, Position, Request, Selection, read_message, write_message,
+    ComposerDraft, Decision, Helpers, Notice, Position, Request, Selection, read_message,
+    write_message,
 };
 pub use notes::{CommentState, LineComment, Notes};
 pub use pr::{CiState, PrChip, PrState};
