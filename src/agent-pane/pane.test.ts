@@ -722,9 +722,9 @@ describe("agent pane", () => {
     expect(pane.root.querySelector(".ubub")).toBe(user);
     const answer = pane.root.querySelector(".ans")!;
     expect(answer.textContent).toBe("on it");
-    // The final block replaces it, drawn whole.
+    // The final block settles it in its own element, so a selection in it survives.
     emit({ kind: "blocks", thread: "t-1", from: 1, blocks: [{ kind: "thinking", text: "hmm", streaming: false, ms: 1000 }, { kind: "text", text: "on it", streaming: false }], run_cost: 0 } as Notice);
-    expect(pane.root.querySelector(".ans")).not.toBe(answer);
+    expect(pane.root.querySelector(".ans")).toBe(answer);
     expect(pane.root.querySelector(".ans")!.className).toBe("ans");
   });
 

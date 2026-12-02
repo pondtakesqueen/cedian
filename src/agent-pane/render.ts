@@ -10,11 +10,15 @@ export function renderItems(doc: Document, items: Item[]): HTMLElement {
  * The drawn items of one log, kept between draws: an item drawn the same as last time keeps its
  * element (and a `details` the person opened stays open), so a notice that adds a block costs
  * one element, not the whole thread (10k blocks took 209 ms to draw again on the owner's Mac).
+ * Items are compared field by field, not as JSON: unchanged blocks keep their strings, so the
+ * check costs next to nothing per item where turning 10k items to JSON took 12 ms a draw. A
+ * streaming answer or thinking grows in its own element, and a run of tools or a thinking the
+ * person opened stays open as it changes.
  */
 export class ItemsView {
   readonly root: HTMLElement;
   private readonly col: HTMLElement;
-  private drawn: { key: string; node: HTMLElement }[] = [];
+  private drawn: { item: Item; node: HTMLElement }[] = [];
 
   constructor(private readonly doc: Document) {
     this.col = el(doc, "div", "col");
@@ -24,15 +28,51 @@ export class ItemsView {
 
   update(items: Item[]): HTMLElement {
     const next = items.map((item, i) => {
-      const key = JSON.stringify(item);
       const old = this.drawn[i];
-      return old && old.key === key ? old : { key, node: labelled(renderItem(this.doc, item), item) };
+      if (old && same(old.item, item)) return old;
+      if (old && grow(this.doc, old.node, old.item, item)) return { item, node: labelled(old.node, item) };
+      const node = labelled(renderItem(this.doc, item), item);
+      // The same run of tools at the same place, redrawn: open if the person had it open.
+      if (old && old.item.k === item.k && old.node instanceof this.doc.defaultView!.HTMLDetailsElement && (old.node as HTMLDetailsElement).open) node.setAttribute("open", "");
+      return { item, node };
     });
     setChildren(this.col, next.map((d) => d.node));
     this.drawn = next;
     return this.root;
   }
 }
+
+/** Two items alike in every field; strings an unchanged block kept compare by reference first. */
+export function same(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((x, i) => same(x, b[i]));
+  const ka = Object.keys(a);
+  if (ka.length !== Object.keys(b).length) return false;
+  return ka.every((k) => same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+}
+
+/** Changes `node` in place from `was` to `item` when it is the same answer or thinking grown; false when it must be drawn again. */
+function grow(doc: Document, node: HTMLElement, was: Item, item: Item): boolean {
+  if (was.k === "answer" && item.k === "answer") {
+    node.className = item.streaming ? "ans streaming" : "ans";
+    node.textContent = item.text;
+    return true;
+  }
+  if (was.k === "think" && item.k === "think") {
+    const summary = node.querySelector(":scope > summary");
+    const body = node.querySelector(":scope > .thinkbody");
+    if (!summary || !body) return false;
+    summary.textContent = thinkLabel(item);
+    if (was.text !== item.text) body.textContent = item.text;
+    return true;
+  }
+  void doc;
+  return false;
+}
+
+const thinkLabel = (item: Extract<Item, { k: "think" }>): string =>
+  item.streaming ? "Thinking…" : item.seconds === null ? "Thought" : `Thought for ${item.seconds}s`;
 
 /** Makes `parent`'s children `nodes`, moving only the ones not already in place. */
 export function setChildren(parent: HTMLElement, nodes: Node[]): void {
@@ -53,13 +93,8 @@ function renderItem(doc: Document, item: Item): HTMLElement {
       return bubble;
     }
     case "think": {
-      const label = item.streaming
-        ? "Thinking…"
-        : item.seconds === null
-          ? "Thought"
-          : `Thought for ${item.seconds}s`;
       const think = el(doc, "details", "think");
-      think.append(el(doc, "summary", "", label), el(doc, "div", "thinkbody", item.text));
+      think.append(el(doc, "summary", "", thinkLabel(item)), el(doc, "div", "thinkbody", item.text));
       return think;
     }
     case "answer":
@@ -147,6 +182,7 @@ function labelled(node: HTMLElement, item: Item): HTMLElement {
   node.setAttribute("role", "group");
   node.setAttribute("aria-label", itemLabel(item));
   if ("streaming" in item && item.streaming) node.setAttribute("aria-busy", "true");
+  else node.removeAttribute("aria-busy");
   return node;
 }
 
