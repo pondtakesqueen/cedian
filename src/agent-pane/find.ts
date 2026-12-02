@@ -130,7 +130,7 @@ export class FindBar {
     if (!this.bar || !this.input!.value.trim() || changed.length === 0) return;
     const kept: Hit[] = [];
     for (const hit of this.hits) {
-      if (hit.node.isConnected && !changed.some((c) => c.contains(hit.node))) kept.push(hit);
+      if (this.log.contains(hit.node) && !changed.some((c) => c.contains(hit.node))) kept.push(hit);
       else {
         const range = this.ranges.get(hit);
         if (range) this.all?.delete(range);
