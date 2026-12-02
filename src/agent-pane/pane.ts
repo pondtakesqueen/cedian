@@ -231,6 +231,10 @@ export class AgentPane {
   /** The thread `itemsView` holds, so another thread starts from nothing drawn. */
   private drawnThread?: string;
   private readonly queue: HTMLElement;
+  private readonly pinned: HTMLElement;
+  /** The pinned plan shows its steps, not only where it is; the person's choice, kept across threads. */
+  private stepsOpen = false;
+  private drawnPinned?: string;
   private readonly popup: HTMLElement;
   private readonly attachments: HTMLElement;
   private readonly chips: HTMLElement;
@@ -283,7 +287,10 @@ export class AgentPane {
     // The queue and composer float over the log's end (design/agent-panel, option D): the log
     // runs under the composer's glass and keeps room for it.
     const dock = el(doc, "div", "dock");
-    dock.append(this.queue, composer);
+    // What waits on the person (cedia's question) and the plan's progress sit over the composer,
+    // where the eye already is, instead of between the conversation and the cards.
+    this.pinned = el(doc, "div", "pinned");
+    dock.append(this.pinned, this.queue, composer);
     this.root.append(this.header, this.log, dock);
     this.undock = dockUnder(this.root, this.log, dock);
     this.unwatchSize = this.watchSize();
@@ -1050,6 +1057,7 @@ export class AgentPane {
     this.renderHeader();
     if (conversationOnly && this.state.thread && this.drawnThread === this.state.thread) this.renderConversation(nearBottom);
     else this.renderLog(nearBottom);
+    this.renderPinned();
     this.renderQueue();
     this.renderComposer();
   }
@@ -1274,16 +1282,12 @@ export class AgentPane {
       const cards = this.chat ? chatCards(this.threads, this.state.thread) : subthreadCards(this.threads, this.state.thread);
       if (cards.length) parts.push(this.threadCards(cards, this.chat));
     }
-    const todo = todoCard(this.state.info);
-    if (todo) parts.push(this.todoCard(todo));
-    const ask = askCard(this.state.info);
-    if (ask) parts.push(this.askCard(ask));
     if (this.turn.files.length && !isRunning(this.state)) parts.push(this.turnCard());
     if (this.state.review && this.state.review.files.length > 0 && !isRunning(this.state)) parts.push(this.reviewCard(this.state.review));
     if (this.state.notes?.comments.length) parts.push(this.commentsCard(this.state.notes.comments));
     if (this.state.notes?.reviewing || this.state.notes?.review) parts.push(this.codeReviewCard());
     // A commit started from the Git card shows here too, with or without a review.
-    if (this.state.thread && !isRunning(this.state) && ((this.state.review && this.state.review.files.length > 0) || this.ship.commit.step !== "idle")) parts.push(this.shipCard());
+    if (this.shipShown()) parts.push(this.shipCard());
     if (this.gitOpen && this.state.thread) parts.push(this.gitCard());
     if (this.prsOpen) parts.push(this.prsCard());
     if (this.issues) parts.push(this.issuesCard(this.issues));
@@ -1347,13 +1351,35 @@ export class AgentPane {
     return box;
   }
 
-  /** The thread's plan: how far it is, as a count and a bar, and each step with its mark. */
+  /** cedia's question and the plan, over the composer; drawn again only when either changed. */
+  private renderPinned(): void {
+    const todo = this.state.thread ? todoCard(this.state.info) : undefined;
+    const ask = this.state.thread ? askCard(this.state.info) : undefined;
+    const drawn = JSON.stringify([this.state.thread, this.cwd, todo, ask, this.stepsOpen]);
+    if (drawn === this.drawnPinned) return;
+    this.drawnPinned = drawn;
+    const parts: HTMLElement[] = [];
+    if (todo) parts.push(this.todoCard(todo));
+    if (ask) parts.push(this.askCard(ask));
+    this.pinned.replaceChildren(...parts);
+  }
+
+  /**
+   * The thread's plan: how far it is, as a count and a bar, and the step it is on; open, each step
+   * with its mark. Folded by default so it takes one line over the composer.
+   */
   private todoCard(todo: NonNullable<ReturnType<typeof todoCard>>): HTMLElement {
     const d = this.doc;
-    const card = el(d, "div", "card todo");
-    const head = el(d, "div", "ch");
-    head.append(el(d, "span", "t", "Steps"), el(d, "span", "n m", todo.progress));
-    head.setAttribute("aria-label", `Steps ${todo.progress}`);
+    const card = el(d, "details", "card todo");
+    if (this.stepsOpen) card.setAttribute("open", "");
+    card.addEventListener("toggle", () => {
+      this.stepsOpen = (card as HTMLDetailsElement).open;
+      this.drawnPinned = undefined;
+    });
+    const head = el(d, "summary", "ch");
+    const now = todo.steps.find((s) => s.state === "doing") ?? todo.steps.find((s) => s.state !== "done");
+    head.append(el(d, "span", "t", "Steps"), el(d, "span", "n m", todo.progress), el(d, "span", "now ell", now?.text ?? "All done"));
+    head.setAttribute("aria-label", `Steps ${todo.progress}${now ? `, now: ${now.text}` : ""}`);
     const bar = el(d, "div", "bar");
     bar.setAttribute("aria-hidden", "true");
     const fill = el(d, "i");
@@ -1683,7 +1709,8 @@ export class AgentPane {
     }
     if (this.host.openSourceControl) row.append(button(d, "Source Control", () => this.host.openSourceControl!(this.cwd), "btn small"));
     // Commit as the receipt does (`cedia commit` drafts the message), from where git says what is uncommitted.
-    if (git.changed > 0 && this.ship.commit.step === "idle" && !isRunning(this.state) && this.can("commit")) {
+    // The commit card under the turn offers it already when it shows: one Commit on screen.
+    if (git.changed > 0 && this.ship.commit.step === "idle" && !isRunning(this.state) && this.can("commit") && !this.shipShown()) {
       row.append(button(d, "Commit", () => {
         const r = startCommit(this.ship, this.cwd, thread);
         this.ship = r.ship;
@@ -1693,6 +1720,11 @@ export class AgentPane {
     }
     if (row.childElementCount) card.append(row);
     return card;
+  }
+
+  /** The commit card shows: the thread at rest with files to review, or a commit under way. */
+  private shipShown(): boolean {
+    return Boolean(this.state.thread && !isRunning(this.state) && ((this.state.review && this.state.review.files.length > 0) || this.ship.commit.step !== "idle"));
   }
 
   private shipCard(): HTMLElement {

@@ -370,7 +370,10 @@ describe("agent pane", () => {
     emit({ kind: "threads", cwd: "/r", threads: [info({ status: "asking", state: "asking", question: { question: "ลบไฟล์เก่าด้วยไหม", options: ["ลบ", "เก็บไว้"] }, todo: [{ state: "done", text: "อ่าน" }, { state: "doing", text: "แก้" }] })] });
     pane.openThread("t-1");
     expect(pane.root.querySelector(".ask .q")?.textContent).toBe("ลบไฟล์เก่าด้วยไหม");
-    expect(pane.root.querySelector(".todo .ch")?.getAttribute("aria-label")).toBe("Steps 1/2");
+    // The question and the plan wait over the composer; the plan folds to the step it is on.
+    expect(pane.root.querySelector(".dock .pinned .ask")).not.toBeNull();
+    expect(pane.root.querySelector(".todo .ch")?.getAttribute("aria-label")).toBe("Steps 1/2, now: แก้");
+    expect(pane.root.querySelector<HTMLDetailsElement>(".dock .pinned details.todo")?.open).toBe(false);
     expect(pane.root.querySelector<HTMLElement>(".todo .bar i")?.style.width).toBe("50%");
     buttons(pane.root, "เก็บไว้")[0]!.click();
     expect(last()).toEqual({ op: "prompt", cwd: "/r", text: "เก็บไว้", thread: "t-1", worktree: false });
@@ -1109,5 +1112,22 @@ describe("agent pane answers", () => {
     link.dispatchEvent(click);
     expect(click.defaultPrevented).toBe(true);
     expect(urls).toEqual(["https://github.com/o/r/pull/2"]);
+  });
+});
+
+describe("agent pane cards", () => {
+  it("offers one Commit: the Git card's goes while the commit card under the turn shows", () => {
+    const { pane, emit } = setup();
+    emit({ kind: "welcome", daemon: "0", cedia: { Ok: { name: "cedia", version: "1", protocol: "x", capabilities: ["commit"] } } } as Notice);
+    emit({ kind: "threads", cwd: "/r", threads: [info({})] });
+    pane.openThread("t-1");
+    emit({ kind: "git", thread: "t-1", state: { Ok: { branch: "fix", base: "origin/main", ahead: 0, behind: 0, upstream: null, unpushed: 0, changed: 1 } } });
+    pane.root.querySelector<HTMLButtonElement>(".chip.git")!.click();
+    expect(buttons(pane.root, "Commit")).toHaveLength(1);
+    expect(pane.root.querySelector(".card.git")?.textContent).toContain("Commit");
+    emit({ kind: "review", thread: "t-1", review: { files: [{ path: "a.ts", added: 1, removed: 0, binary: false, hunks: [] }] } as Review });
+    expect(buttons(pane.root, "Commit")).toHaveLength(1);
+    expect(pane.root.querySelector(".card.git")?.textContent).not.toContain("Commit");
+    expect(pane.root.querySelector(".card.ship")?.textContent).toContain("Commit");
   });
 });
