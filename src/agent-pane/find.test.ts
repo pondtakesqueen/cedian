@@ -36,6 +36,17 @@ describe("findIn", () => {
 });
 
 describe("FindBar", () => {
+  it("reveals a match inside nested collapsed tool results", () => {
+    const pane = dom('<div class="log"><details><summary>Tools</summary><details><summary>Result</summary><p>needle</p></details></details></div>');
+    const bar = new FindBar(document, pane, pane.querySelector<HTMLElement>(".log")!);
+    bar.open();
+    const input = pane.querySelector<HTMLInputElement>(".find input")!;
+    input.value = "needle";
+    input.dispatchEvent(new Event("input"));
+    expect([...pane.querySelectorAll("details")].map((d) => d.open)).toEqual([true, true]);
+    bar.close();
+  });
+
   it("opens over the log, counts as you type, Enter and Shift+Enter move, Escape closes", () => {
     const pane = dom(`<div class="log"><p>one two</p><p>two three two</p></div>`);
     const log = pane.querySelector<HTMLElement>(".log")!;

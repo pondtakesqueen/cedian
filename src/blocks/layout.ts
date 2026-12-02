@@ -9,6 +9,7 @@ import { isCorner, type Rest, type Size } from "./pip.js";
 export interface Floating extends Rest, Size {
   kind: string;
   id?: string;
+  url?: string;
 }
 
 /** A project's entry in `desktop.layout`; keys other than `pip` are kept as they are. */
@@ -19,6 +20,18 @@ export interface ProjectLayout {
 
 const px = (value: unknown): number | undefined => (typeof value === "number" && Number.isFinite(value) && value > 0 && value < 10_000 ? Math.round(value) : undefined);
 
+/** Only ordinary navigable web addresses can be reopened from a saved floating block. */
+export function restorableBrowserUrl(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  try {
+    const url = new URL(value);
+    const web = url.protocol === "http:" || url.protocol === "https:";
+    return web && !url.username && !url.password ? url.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function floatingOf(value: unknown): Floating | undefined {
   const r = record(value);
   if (!r || typeof r.kind !== "string" || !r.kind || !isCorner(r.corner)) return undefined;
@@ -28,6 +41,8 @@ export function floatingOf(value: unknown): Floating | undefined {
   const f: Floating = { kind: r.kind, corner: r.corner, width, height };
   if (r.stash === "left" || r.stash === "right") f.stash = r.stash;
   if (typeof r.id === "string" && r.id) f.id = r.id;
+  const url = r.kind === "browser" ? restorableBrowserUrl(r.url) : undefined;
+  if (url) f.url = url;
   return f;
 }
 
@@ -79,6 +94,6 @@ export function withFloating(desktop: Desktop, root: string, pip: readonly Float
 export function sameFloating(a: readonly Floating[], b: readonly Floating[]): boolean {
   return a.length === b.length && a.every((f, i) => {
     const g = b[i];
-    return f.kind === g.kind && f.id === g.id && f.corner === g.corner && f.stash === g.stash && f.width === g.width && f.height === g.height;
+    return f.kind === g.kind && f.id === g.id && f.url === g.url && f.corner === g.corner && f.stash === g.stash && f.width === g.width && f.height === g.height;
   });
 }

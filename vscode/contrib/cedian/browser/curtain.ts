@@ -5,56 +5,109 @@
 
 import { mainWindow } from '../../../../base/browser/window.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
-import { IWorkbenchContribution } from '../../../common/contributions.js';
+import { mark } from '../../../../base/common/performance.js';
+import { ILogService } from '../../../../platform/log/common/log.js';
+import { IStorageService } from '../../../../platform/storage/common/storage.js';
+import { getWorkbenchContribution, IWorkbenchContribution } from '../../../common/contributions.js';
 import { IEditorGroupsService } from '../../../services/editor/common/editorGroupsService.js';
-import { IWorkbenchLayoutService } from '../../../services/layout/browser/layoutService.js';
-import { ILifecycleService } from '../../../services/lifecycle/common/lifecycle.js';
-import { CURTAIN_MAX_MS, lift, lower } from './blocks/curtain.js';
+import { IHostService } from '../../../services/host/browser/host.js';
+import { IWorkbenchLayoutService, Parts } from '../../../services/layout/browser/layoutService.js';
+import { ILifecycleService, LifecyclePhase } from '../../../services/lifecycle/common/lifecycle.js';
+import { BrowserEditorInput } from '../../browserView/common/browserEditorInput.js';
+import { CedianBlockLayer } from './blockLayer.js';
+import { CURTAIN_MAX_MS, curtainDown, lift, lower, revealPrimary } from './blocks/curtain.js';
+import { CedianWindowPlaces } from './windowPlaces.js';
 
 /**
- * The curtain over the main window while it loads and while it shuts down (src/blocks/curtain.ts):
- * a project tab switch loads the window again, and without it the old window drops Cedian's
- * styling, then VS Code's own empty workbench shows and jumps into Cedian's layout. Down from the
- * restore phase (before the first frame is painted); up once the window is laid out
- * (CedianCurtainUp, the last contribution of the restored phase), or after CURTAIN_MAX_MS whatever
- * is still loading; down again when the window starts to shut down. workbench.css lifts it on its
- * own after 4 s should none of this run.
+ * Masks the unstyled workbench while it loads or shuts down (src/blocks/curtain.ts). Down from the
+ * restore phase (before the first frame is painted); up once the editors and essential layout are
+ * ready, or after CURTAIN_MAX_MS. Down again when the window starts to shut down. workbench.css
+ * also has a fallback if the renderer never runs this contribution.
  */
 export class CedianCurtain extends Disposable implements IWorkbenchContribution {
 	static readonly ID = 'workbench.contrib.cedian.curtain';
 
 	constructor(
 		@IWorkbenchLayoutService layout: IWorkbenchLayoutService,
+		@IEditorGroupsService groups: IEditorGroupsService,
+		@IHostService host: IHostService,
 		@ILifecycleService lifecycle: ILifecycleService,
+		@ILogService log: ILogService,
+		@IStorageService storage: IStorageService,
 	) {
 		super();
 		const workbench = layout.mainContainer;
 		lower(workbench);
-		const timer = setTimeout(() => lift(workbench, false), CURTAIN_MAX_MS);
-		this._register(toDisposable(() => clearTimeout(timer)));
-		this._register(lifecycle.onWillShutdown(() => {
+		let active = true;
+		let restored = false;
+		let editorsRestored = false;
+		let frame = 0;
+		const timer = setTimeout(() => {
+			mark('cedian/curtain-fallback');
+			lift(workbench, false);
+		}, CURTAIN_MAX_MS);
+		const stop = () => {
+			active = false;
 			clearTimeout(timer);
+			mainWindow.cancelAnimationFrame(frame);
+		};
+		this._register(toDisposable(stop));
+		this._register(lifecycle.onWillShutdown(() => {
+			stop();
 			lower(workbench);
 		}));
-	}
-}
 
-/**
- * Lifts the curtain once the restored phase's contributions have laid the window out (the places,
- * the blocks, the agent in the middle) and the editors are back, two frames on, so what shows
- * first is the window as it stays. Registered last.
- */
-export class CedianCurtainUp implements IWorkbenchContribution {
-	static readonly ID = 'workbench.contrib.cedian.curtainUp';
+		const savedLayout = CedianWindowPlaces.hasRestoredLayout(storage);
+		const showPrimary = () => {
+			if (!active || !editorsRestored || !savedLayout || !host.hasFocus || !curtainDown(workbench)
+				|| !layout.isVisible(Parts.EDITOR_PART, mainWindow)
+				|| groups.mainPart.groups.some(group => group.activeEditor instanceof BrowserEditorInput)) {
+				return;
+			}
+			const editor = layout.getContainer(mainWindow, Parts.EDITOR_PART);
+			if (editor?.querySelector('.monaco-editor, .cedian-agent-pane.live')) {
+				CedianWindowPlaces.hideActivityBar(layout);
+				if (revealPrimary(workbench)) {
+					mark('cedian/curtain-primary-revealed');
+				}
+			}
+		};
 
-	constructor(
-		@IWorkbenchLayoutService layout: IWorkbenchLayoutService,
-		@IEditorGroupsService groups: IEditorGroupsService,
-	) {
-		const workbench = layout.mainContainer;
-		const up = () => mainWindow.requestAnimationFrame(() => mainWindow.requestAnimationFrame(() => {
-			lift(workbench, workbench.classList.contains('monaco-enable-motion'));
+		const reveal = (fade: boolean) => {
+			if (!active || !restored || frame || !curtainDown(workbench)) {
+				return;
+			}
+			try {
+				getWorkbenchContribution(CedianBlockLayer.ID);
+				getWorkbenchContribution(CedianWindowPlaces.ID);
+			} catch (error) {
+				log.warn('Cedian could not prepare the startup layout', error);
+				return;
+			}
+			mark('cedian/curtain-layout-ready');
+			frame = mainWindow.requestAnimationFrame(() => {
+				frame = mainWindow.requestAnimationFrame(() => {
+					clearTimeout(timer);
+					lift(workbench, fade && workbench.classList.contains('monaco-enable-motion'));
+				});
+			});
+		};
+		this._register(host.onDidChangeFocus(focused => {
+			if (focused) {
+				showPrimary();
+				reveal(false);
+			}
 		}));
-		groups.whenRestored.then(up, up);
+		const editorsReady = groups.whenRestored.then(() => {
+			editorsRestored = true;
+			showPrimary();
+		});
+		void Promise.all([lifecycle.when(LifecyclePhase.Restored), editorsReady]).then(() => {
+			restored = true;
+			// A restored background project must not expedite its layout ahead of the visible one.
+			if (host.hasFocus) {
+				reveal(true);
+			}
+		}).catch(error => log.warn('Cedian could not restore the startup editors', error));
 	}
 }

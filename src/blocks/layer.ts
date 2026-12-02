@@ -528,7 +528,15 @@ export class BlockLayer {
    */
   private resize(pip: Pip, grip: HTMLElement): void {
     const axes = grip.dataset.axes as "x" | "y" | "xy";
+    const view = this.doc.defaultView;
     let grab: { from: Point; size: Size; id: number } | undefined;
+    let frame: number | undefined;
+    let pending: Size | undefined;
+    const cancelFrame = () => {
+      if (frame !== undefined) view?.cancelAnimationFrame(frame);
+      frame = undefined;
+      pending = undefined;
+    };
     const down = (e: PointerEvent) => {
       if (e.button !== 0 || this.fanned || pip.state !== "focused") return;
       e.preventDefault();
@@ -541,12 +549,19 @@ export class BlockLayer {
     const sizeAt = (e: PointerEvent, g: NonNullable<typeof grab>) => resized(g.size, pip.rest.corner, e.clientX - g.from.x, e.clientY - g.from.y, this.frame, axes);
     const move = (e: PointerEvent) => {
       if (!grab || e.pointerId !== grab.id) return;
-      this.draw({ pip, size: sizeAt(e, grab) });
+      pending = sizeAt(e, grab);
+      if (!view) return this.draw({ pip, size: pending });
+      frame ??= view.requestAnimationFrame(() => {
+        const size = pending;
+        cancelFrame();
+        if (size) this.draw({ pip, size });
+      });
     };
     const up = (e: PointerEvent) => {
       if (!grab || e.pointerId !== grab.id) return;
       const g = grab;
       grab = undefined;
+      cancelFrame();
       grip.releasePointerCapture?.(e.pointerId);
       pip.node.classList.remove("resizing");
       this.resizeTo(pip.block.kind, sizeAt(e, g));
@@ -556,6 +571,7 @@ export class BlockLayer {
     grip.addEventListener("pointerup", up);
     grip.addEventListener("pointercancel", up);
     pip.offs.push(() => {
+      cancelFrame();
       grip.removeEventListener("pointerdown", down);
       grip.removeEventListener("pointermove", move);
       grip.removeEventListener("pointerup", up);

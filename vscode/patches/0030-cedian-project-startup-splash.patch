@@ -1,0 +1,88 @@
+diff --git a/src/vs/platform/windows/electron-main/cedianProjectWindow.ts b/src/vs/platform/windows/electron-main/cedianProjectWindow.ts
+--- a/src/vs/platform/windows/electron-main/cedianProjectWindow.ts
++++ b/src/vs/platform/windows/electron-main/cedianProjectWindow.ts
+@@ -11,6 +11,7 @@
+ 	readonly events: EventEmitter;
+ 	readonly container: View;
+ 	readonly view: WebContentsView;
++	hasSplash: boolean;
+ 	title: string;
+ 	documentEdited: boolean;
+ 	representedFilename: string;
+@@ -48,6 +49,14 @@
+ 
+ export function isClosingProjectHost(window: BrowserWindow): boolean {
+ 	return byWindow.get(window)?.closing === true;
++}
++
++export function revealProjectBackground(window: BrowserWindow): void {
++	const project = byWindow.has(window) ? byContents.get(window.webContents) : undefined;
++	if (project?.hasSplash && !window.isDestroyed()) {
++		project.hasSplash = false;
++		project.view.setBackgroundColor('#00000000');
++	}
+ }
+ 
+ export function getNativeProjectWindow(window: BrowserWindow): BrowserWindow {
+@@ -159,17 +168,18 @@
+ ]);
+ 
+ /** A VS Code workbench keeps its own IPC window ID and contents while window chrome belongs to the host. */
+-export function createProjectWindow(options: BrowserWindowConstructorOptions, onHostClose: () => Promise<void>): BrowserWindow {
++export function createProjectWindow(options: BrowserWindowConstructorOptions, onHostClose: () => Promise<void>, splashColor?: string): BrowserWindow {
+ 	const host = projectHost ??= createHost(options, onHostClose);
+ 	const view = new WebContentsView({ webPreferences: options.webPreferences });
+ 	const container = new View();
+ 	const events = new EventEmitter();
+ 	const contents = view.webContents;
+-	if (options.backgroundColor) {
+-		view.setBackgroundColor(options.backgroundColor);
++	const background = splashColor ?? options.backgroundColor;
++	if (background) {
++		view.setBackgroundColor(background);
+ 	}
+ 	container.addChildView(view);
+-	const project = { events, container, view, title: options.title ?? app.getName(), documentEdited: false, representedFilename: '' } as ProjectWindow;
++	const project = { events, container, view, hasSplash: !!splashColor, title: options.title ?? app.getName(), documentEdited: false, representedFilename: '' } as ProjectWindow;
+ 	const destroy = () => {
+ 		if (!contents.isDestroyed()) {
+ 			contents.close();
+diff --git a/src/vs/platform/windows/electron-main/windowImpl.ts b/src/vs/platform/windows/electron-main/windowImpl.ts
+--- a/src/vs/platform/windows/electron-main/windowImpl.ts
++++ b/src/vs/platform/windows/electron-main/windowImpl.ts
+@@ -34,7 +34,7 @@
+ import { ThemeIcon } from '../../../base/common/themables.js';
+ import { IThemeMainService } from '../../theme/electron-main/themeMainService.js';
+ import { getMenuBarVisibility, IFolderToOpen, INativeWindowConfiguration, IWindowSettings, IWorkspaceToOpen, MenuBarVisibility, hasNativeTitlebar, useNativeFullScreen, DEFAULT_CUSTOM_TITLEBAR_HEIGHT, TitlebarStyle, MenuSettings, getMacOSWindowControlsPosition } from '../../window/common/window.js';
+-import { createProjectWindow, deferProjectNavigation, getNativeProjectWindow, isHostedProjectWindow } from './cedianProjectWindow.js';
++import { createProjectWindow, deferProjectNavigation, getNativeProjectWindow, isHostedProjectWindow, revealProjectBackground } from './cedianProjectWindow.js';
+ import { defaultBrowserWindowOptions, getAllWindowsExcludingOffscreen, IWindowsMainService, OpenContext, vibrantWindowIds, WindowStateValidator } from './windows.js';
+ import { ISingleFolderWorkspaceIdentifier, IWorkspaceIdentifier, isSingleFolderWorkspaceIdentifier, isWorkspaceIdentifier, toWorkspaceIdentifier } from '../../workspace/common/workspace.js';
+ import { IWorkspacesManagementMainService } from '../../workspaces/electron-main/workspacesManagementMainService.js';
+@@ -807,6 +807,7 @@
+ 			// page; the workbench clears its frame over it (cedian/browser/media/workbench.css,
+ 			// `cedian-vibrancy`) and keeps the editor, terminal and diff solid. Only the main
+ 			// window: auxiliary and devtools windows keep their solid background.
++			const projectSplashColor = options.backgroundColor;
+ 			const vibrancy = isMacintosh && !config.isSessionsWindow;
+ 			if (vibrancy) {
+ 				options.vibrancy = 'sidebar';
+@@ -823,7 +824,7 @@
+ 			// Create the browser window
+ 			mark('code/willCreateCodeBrowserWindow');
+ 			this._win = config.openInProjectTab
+-				? createProjectWindow(options, () => this.closeProjectHost())
++				? createProjectWindow(options, () => this.closeProjectHost(), projectSplashColor)
+ 				: new electron.BrowserWindow(options);
+ 			mark('code/didCreateCodeBrowserWindow');
+ 
+@@ -903,6 +904,9 @@
+ 		this.logService.trace(`window#load: window reported ready (id: ${this._id})`);
+ 
+ 		this.readyState = ReadyState.READY;
++		if (this._win) {
++			revealProjectBackground(this._win);
++		}
+ 
+ 		// inform all waiting promises that we are ready now
+ 		while (this.whenReadyCallbacks.length) {

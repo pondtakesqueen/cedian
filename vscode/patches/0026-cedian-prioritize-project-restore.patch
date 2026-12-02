@@ -1,0 +1,340 @@
+diff --git a/src/vs/platform/native/common/native.ts b/src/vs/platform/native/common/native.ts
+--- a/src/vs/platform/native/common/native.ts
++++ b/src/vs/platform/native/common/native.ts
+@@ -416,6 +416,7 @@
+ 	reload(options?: { disableExtensions?: boolean }): Promise<void>;
+ 	closeWindow(options?: INativeHostOptions): Promise<void>;
+ 	showProjectTab(root: string, clickedAt: number, scrollLeft?: number): Promise<void>;
++	notifyProjectRestored(revealed: boolean): Promise<void>;
+ 	confirmProjectTabScroll(id: number): Promise<void>;
+ 	closeProjectTab(root: string, nextRoot?: string): Promise<boolean>;
+ 	quit(): Promise<void>;
+diff --git a/src/vs/platform/native/electron-main/nativeHostMainService.ts b/src/vs/platform/native/electron-main/nativeHostMainService.ts
+--- a/src/vs/platform/native/electron-main/nativeHostMainService.ts
++++ b/src/vs/platform/native/electron-main/nativeHostMainService.ts
+@@ -37,7 +37,7 @@
+ import { IThemeMainService } from '../../theme/electron-main/themeMainService.js';
+ import { defaultWindowState, ICodeWindow, LoadReason } from '../../window/electron-main/window.js';
+ import { IColorScheme, IOpenedAuxiliaryWindow, IOpenedMainWindow, IOpenEmptyWindowOptions, IOpenWindowOptions, IPoint, IRectangle, IWindowOpenable } from '../../window/common/window.js';
+-import { getNativeProjectWindow, isHostedProjectWindow } from '../../windows/electron-main/cedianProjectWindow.js';
++import { getNativeProjectWindow, isHostedProjectWindow, startProjectNavigation } from '../../windows/electron-main/cedianProjectWindow.js';
+ import { defaultBrowserWindowOptions, IWindowsMainService, OpenContext } from '../../windows/electron-main/windows.js';
+ import { isSingleFolderWorkspaceIdentifier, isWorkspaceIdentifier, toWorkspaceIdentifier } from '../../workspace/common/workspace.js';
+ import { IWorkspacesManagementMainService } from '../../workspaces/electron-main/workspacesManagementMainService.js';
+@@ -1185,6 +1185,12 @@
+ 		}
+ 	}
+ 
++	async notifyProjectRestored(windowId: number | undefined, revealed: boolean): Promise<void> {
++		if (typeof windowId === 'number' && typeof revealed === 'boolean') {
++			this.windowsMainService.notifyProjectRestored(windowId, revealed);
++		}
++	}
++
+ 	async showProjectTab(windowId: number | undefined, root: string, clickedAt: number, scrollLeft?: number): Promise<void> {
+ 		return this.projectTabs.queue(async () => {
+ 			const source = this.codeWindowById(windowId);
+@@ -1194,8 +1200,9 @@
+ 			const folder = this.projectTabFolder(root);
+ 			const existing = this.projectTabWindow(folder);
+ 			if (existing?.win) {
+-				await this.showProjectWindow(existing, source, false, scrollLeft);
+-				this.reportProjectHandoff(existing, clickedAt, 'warm');
++				const opening = !existing.isReady;
++				await this.showProjectWindow(existing, source, opening, scrollLeft);
++				this.reportProjectHandoff(existing, clickedAt, opening ? 'cold' : 'warm');
+ 				return;
+ 			}
+ 
+@@ -1256,6 +1263,7 @@
+ 			return;
+ 		}
+ 		if (isHostedProjectWindow(win)) {
++			startProjectNavigation(win);
+ 			if (opening) {
+ 				await Promise.race([target.ready(), timeout(4_000)]);
+ 			}
+@@ -1330,12 +1338,12 @@
+ 
+ 			// Unload can show a terminal dialog even if there are no dirty editors.
+ 			const background = visible !== target;
+-			if (background) {
++			if (background && target.isReady) {
+ 				await this.showProjectWindow(target, visible);
+ 			}
+ 			const showReplacement = async () => {
+ 				if (replacement?.win) {
+-					await this.showProjectWindow(replacement, target, opening);
++					await this.showProjectWindow(replacement, target, opening || !replacement.isReady);
+ 				}
+ 			};
+ 			const closed = await this.lifecycleMainService.close(target, showReplacement);
+diff --git a/src/vs/platform/window/electron-main/window.ts b/src/vs/platform/window/electron-main/window.ts
+--- a/src/vs/platform/window/electron-main/window.ts
++++ b/src/vs/platform/window/electron-main/window.ts
+@@ -75,7 +75,7 @@
+ 
+ 	addTabbedWindow(window: ICodeWindow): void;
+ 
+-	load(config: INativeWindowConfiguration, options?: { isReload?: boolean }): void;
++	load(config: INativeWindowConfiguration, options?: { isReload?: boolean; deferInitialNavigation?: boolean }): void;
+ 	reload(cli?: NativeParsedArgs): void;
+ 
+ 	close(): void;
+diff --git a/src/vs/platform/windows/electron-main/cedianProjectWindow.ts b/src/vs/platform/windows/electron-main/cedianProjectWindow.ts
+--- a/src/vs/platform/windows/electron-main/cedianProjectWindow.ts
++++ b/src/vs/platform/windows/electron-main/cedianProjectWindow.ts
+@@ -26,6 +26,21 @@
+ let projectHost: ProjectHost | undefined;
+ const byWindow = new WeakMap<BrowserWindow, ProjectHost>();
+ const byContents = new WeakMap<WebContents, ProjectWindow>();
++const deferredNavigation = new WeakMap<BrowserWindow, () => void>();
++
++export function deferProjectNavigation(window: BrowserWindow, navigate: () => void): void {
++	deferredNavigation.set(window, navigate);
++}
++
++export function startProjectNavigation(window: BrowserWindow): boolean {
++	const navigate = deferredNavigation.get(window);
++	deferredNavigation.delete(window);
++	if (!navigate || window.isDestroyed()) {
++		return false;
++	}
++	navigate();
++	return true;
++}
+ 
+ export function isHostedProjectWindow(window: BrowserWindow): boolean {
+ 	return byWindow.has(window);
+@@ -65,6 +80,7 @@
+ 	if (!host.projects.has(project) || host.window.isDestroyed()) {
+ 		return;
+ 	}
++	startProjectNavigation(project.window);
+ 	const previous = host.active;
+ 	const wasFocused = host.window.isFocused();
+ 	if (previous !== project) {
+diff --git a/src/vs/platform/windows/electron-main/windowImpl.ts b/src/vs/platform/windows/electron-main/windowImpl.ts
+--- a/src/vs/platform/windows/electron-main/windowImpl.ts
++++ b/src/vs/platform/windows/electron-main/windowImpl.ts
+@@ -34,7 +34,7 @@
+ import { ThemeIcon } from '../../../base/common/themables.js';
+ import { IThemeMainService } from '../../theme/electron-main/themeMainService.js';
+ import { getMenuBarVisibility, IFolderToOpen, INativeWindowConfiguration, IWindowSettings, IWorkspaceToOpen, MenuBarVisibility, hasNativeTitlebar, useNativeFullScreen, DEFAULT_CUSTOM_TITLEBAR_HEIGHT, TitlebarStyle, MenuSettings, getMacOSWindowControlsPosition } from '../../window/common/window.js';
+-import { createProjectWindow, getNativeProjectWindow, isHostedProjectWindow } from './cedianProjectWindow.js';
++import { createProjectWindow, deferProjectNavigation, getNativeProjectWindow, isHostedProjectWindow } from './cedianProjectWindow.js';
+ import { defaultBrowserWindowOptions, getAllWindowsExcludingOffscreen, IWindowsMainService, OpenContext, vibrantWindowIds, WindowStateValidator } from './windows.js';
+ import { ISingleFolderWorkspaceIdentifier, IWorkspaceIdentifier, isSingleFolderWorkspaceIdentifier, isWorkspaceIdentifier, toWorkspaceIdentifier } from '../../workspace/common/workspace.js';
+ import { IWorkspacesManagementMainService } from '../../workspaces/electron-main/workspacesManagementMainService.js';
+@@ -63,6 +63,7 @@
+ }
+ 
+ interface ILoadOptions {
++	readonly deferInitialNavigation?: boolean;
+ 	readonly isReload?: boolean;
+ 	readonly disableExtensions?: boolean;
+ }
+@@ -891,7 +892,9 @@
+ 			if (!project.win) {
+ 				continue;
+ 			}
+-			project.focus();
++			if (project.isReady) {
++				project.focus();
++			}
+ 			if (!await this.lifecycleMainService.close(project)) {
+ 				active?.focus();
+ 				return;
+@@ -1366,7 +1369,12 @@
+ 		} else {
+ 			windowUrl = FileAccess.asBrowserUri(`vs/code/electron-browser/workbench/workbench${this.environmentMainService.isBuilt ? '' : '-dev'}.html`).toString(true);
+ 		}
+-		this._win.loadURL(windowUrl);
++		if (options.deferInitialNavigation && isHostedProjectWindow(this._win)) {
++			const window = this._win;
++			deferProjectNavigation(window, () => { void window.loadURL(windowUrl); });
++		} else {
++			this._win.loadURL(windowUrl);
++		}
+ 
+ 		// Remember that we did load
+ 		const wasLoaded = this.wasLoaded;
+diff --git a/src/vs/platform/windows/electron-main/windows.ts b/src/vs/platform/windows/electron-main/windows.ts
+--- a/src/vs/platform/windows/electron-main/windows.ts
++++ b/src/vs/platform/windows/electron-main/windows.ts
+@@ -30,6 +30,7 @@
+ 
+ 	readonly onDidOpenWindow: Event<ICodeWindow>;
+ 	readonly onDidSignalReadyWindow: Event<ICodeWindow>;
++	notifyProjectRestored(windowId: number, revealed: boolean): void;
+ 	readonly onDidMaximizeWindow: Event<ICodeWindow>;
+ 	readonly onDidUnmaximizeWindow: Event<ICodeWindow>;
+ 	readonly onDidChangeFullScreen: Event<{ window: ICodeWindow; fullscreen: boolean }>;
+diff --git a/src/vs/platform/windows/electron-main/windowsMainService.ts b/src/vs/platform/windows/electron-main/windowsMainService.ts
+--- a/src/vs/platform/windows/electron-main/windowsMainService.ts
++++ b/src/vs/platform/windows/electron-main/windowsMainService.ts
+@@ -8,6 +8,7 @@
+ import { addUNCHostToAllowlist } from '../../../base/node/unc.js';
+ import { hostname, release, arch } from 'os';
+ import { coalesce, distinct } from '../../../base/common/arrays.js';
++import { RunOnceScheduler } from '../../../base/common/async.js';
+ import { CancellationToken } from '../../../base/common/cancellation.js';
+ import { CharCode } from '../../../base/common/charCode.js';
+ import { Emitter, Event } from '../../../base/common/event.js';
+@@ -39,7 +40,7 @@
+ import { IStateService } from '../../state/node/state.js';
+ import { AgentsWindowOpenSource, IAgentsWindowDraft, IAddRemoveFoldersRequest, INativeOpenFileRequest, INativeWindowConfiguration, IOpenEmptyWindowOptions, IPath, IPathsToWaitFor, isFileToOpen, isFolderToOpen, isWorkspaceToOpen, IWindowOpenable, IWindowSettings } from '../../window/common/window.js';
+ import { CodeWindow } from './windowImpl.js';
+-import { getFocusedProjectWindow, getActiveProjectWindow, getProjectWindowForWebContents, isHostedProjectWindow } from './cedianProjectWindow.js';
++import { getFocusedProjectWindow, getActiveProjectWindow, getProjectWindowForWebContents, isHostedProjectWindow, startProjectNavigation } from './cedianProjectWindow.js';
+ import { IOpenConfiguration, IOpenEmptyConfiguration, IWindowsCountChangedEvent, IWindowsMainService, OpenContext, getLastFocused } from './windows.js';
+ import { findWindowOnExtensionDevelopmentPath, findWindowOnFile, findWindowOnWorkspaceOrFolder } from './windowsFinder.js';
+ import { IWindowState, WindowsStateHandler } from './windowsStateHandler.js';
+@@ -67,6 +68,7 @@
+ type RestoreWindowsSetting = 'preserve' | 'all' | 'folders' | 'one' | 'none';
+ 
+ interface IOpenBrowserWindowOptions {
++	readonly deferInitialNavigation?: boolean;
+ 	readonly userEnv?: IProcessEnvironment;
+ 	readonly cli?: NativeParsedArgs;
+ 
+@@ -185,6 +187,36 @@
+ //#endregion
+ 
+ export class WindowsMainService extends Disposable implements IWindowsMainService {
++
++	private readonly projectRestores: ICodeWindow[] = [];
++	private restoringProject: ICodeWindow | undefined;
++	private waitingForProjectReveal = false;
++	private readonly projectRestoreScheduler = this._register(new RunOnceScheduler(() => this.startNextProjectRestore(), 4000));
++
++	private startNextProjectRestore(): void {
++		if (this.lifecycleMainService.quitRequested) {
++			// Quit may be cancelled by a window. Resume the queue if it is.
++			this.projectRestoreScheduler.schedule(250);
++			return;
++		}
++		this.waitingForProjectReveal = false;
++		this.restoringProject = undefined;
++		while (this.projectRestores.length) {
++			const window = this.projectRestores.shift();
++			if (window?.win && startProjectNavigation(window.win)) {
++				this.restoringProject = window;
++				this.projectRestoreScheduler.schedule();
++				return;
++			}
++		}
++	}
++
++	notifyProjectRestored(windowId: number, revealed: boolean): void {
++		if (this.restoringProject?.id === windowId && (!this.waitingForProjectReveal || revealed)) {
++			// Give the foreground a chance to process input before starting background work.
++			this.projectRestoreScheduler.schedule(50);
++		}
++	}
+ 
+ 	declare readonly _serviceBrand: undefined;
+ 
+@@ -419,8 +451,24 @@
+ 			emptyWindowsWithBackupsToRestore.length = 0;
+ 		}
+ 
++		const lastFolder = this.windowsStateHandler.state.lastActiveWindow?.folderUri;
++		const foregroundFolder = isMacintosh && openConfig.initialStartup && !openConfig.forceEmpty && !openConfig.forceNewTabbedWindow
++			&& !openConfig.cli.extensionDevelopmentPath && !openConfig.cli.extensionTestsPath
++			&& !openConfig.urisToOpen?.length && !openConfig.cli._.length && !openConfig.cli['file-uri'] && !openConfig.cli['folder-uri']
++			&& !filesToOpen && !workspacesToOpen.length && !emptyWindowsWithBackupsToRestore.length && foldersToOpen.length > 1
++			&& lastFolder && foldersToOpen.every(folder => !folder.remoteAuthority && folder.workspace.uri.scheme === Schemas.file)
++			&& foldersToOpen.some(folder => extUriBiasedIgnorePathCase.isEqual(folder.workspace.uri, lastFolder))
++			? lastFolder : undefined;
++
+ 		// Open based on config
+-		const { windows: usedWindows, filesOpenedInWindow } = await this.doOpen(openConfig, workspacesToOpen, foldersToOpen, emptyWindowsWithBackupsToRestore, maybeOpenEmptyWindow, filesToOpen, foldersToAdd, foldersToRemove);
++		const { windows: usedWindows, filesOpenedInWindow } = await this.doOpen(openConfig, workspacesToOpen, foldersToOpen, emptyWindowsWithBackupsToRestore, maybeOpenEmptyWindow, filesToOpen, foldersToAdd, foldersToRemove, foregroundFolder);
++
++		if (foregroundFolder && this.projectRestores.length) {
++			this.restoringProject = usedWindows.find(window => isSingleFolderWorkspaceIdentifier(window.openedWorkspace)
++				&& extUriBiasedIgnorePathCase.isEqual(window.openedWorkspace.uri, foregroundFolder));
++			this.waitingForProjectReveal = true;
++			this.projectRestoreScheduler.schedule();
++		}
+ 
+ 		this.logService.trace(`windowsManager#open used window count ${usedWindows.length} (workspacesToOpen: ${workspacesToOpen.length}, foldersToOpen: ${foldersToOpen.length}, emptyToRestore: ${emptyWindowsWithBackupsToRestore.length}, maybeOpenEmptyWindow: ${maybeOpenEmptyWindow})`);
+ 
+@@ -559,7 +607,8 @@
+ 		maybeOpenEmptyWindow: boolean,
+ 		filesToOpen: IFilesToOpen | undefined,
+ 		foldersToAdd: ISingleFolderWorkspacePathToOpen[],
+-		foldersToRemove: ISingleFolderWorkspacePathToOpen[]
++		foldersToRemove: ISingleFolderWorkspacePathToOpen[],
++		foregroundFolder?: URI
+ 	): Promise<{ windows: ICodeWindow[]; filesOpenedInWindow: ICodeWindow | undefined }> {
+ 
+ 		// Keep track of used windows and remember
+@@ -683,6 +732,12 @@
+ 
+ 		// Handle folders to open (instructed and to restore)
+ 		const allFoldersToOpen = distinct(foldersToOpen, folder => extUriBiasedIgnorePathCase.getComparisonKey(folder.workspace.uri)); // prevent duplicates
++		if (foregroundFolder) {
++			const selected = allFoldersToOpen.findIndex(folder => extUriBiasedIgnorePathCase.isEqual(folder.workspace.uri, foregroundFolder));
++			if (selected > 0) {
++				allFoldersToOpen.unshift(...allFoldersToOpen.splice(selected, 1));
++			}
++		}
+ 		if (allFoldersToOpen.length > 0) {
+ 
+ 			// Check for existing instances
+@@ -707,7 +762,8 @@
+ 				const filesToOpenInWindow = isEqualAuthority(filesToOpen?.remoteAuthority, remoteAuthority) ? filesToOpen : undefined;
+ 
+ 				// Do open folder
+-				addUsedWindow(await this.doOpenFolderOrWorkspace(openConfig, folderToOpen, openFolderInNewWindow, filesToOpenInWindow), !!filesToOpenInWindow);
++				const deferInitialNavigation = Boolean(foregroundFolder && !extUriBiasedIgnorePathCase.isEqual(folderToOpen.workspace.uri, foregroundFolder));
++			addUsedWindow(await this.doOpenFolderOrWorkspace(openConfig, folderToOpen, openFolderInNewWindow, filesToOpenInWindow, undefined, deferInitialNavigation), !!filesToOpenInWindow);
+ 
+ 				openFolderInNewWindow = true; // any other folders to open must open in new window then
+ 			}
+@@ -812,7 +868,7 @@
+ 		});
+ 	}
+ 
+-	private doOpenFolderOrWorkspace(openConfig: IOpenConfiguration, folderOrWorkspace: IWorkspacePathToOpen | ISingleFolderWorkspacePathToOpen, forceNewWindow: boolean, filesToOpen: IFilesToOpen | undefined, windowToUse?: ICodeWindow): Promise<ICodeWindow> {
++	private doOpenFolderOrWorkspace(openConfig: IOpenConfiguration, folderOrWorkspace: IWorkspacePathToOpen | ISingleFolderWorkspacePathToOpen, forceNewWindow: boolean, filesToOpen: IFilesToOpen | undefined, windowToUse?: ICodeWindow, deferInitialNavigation?: boolean): Promise<ICodeWindow> {
+ 		this.logService.trace('windowsManager#doOpenFolderOrWorkspace', { folderOrWorkspace, filesToOpen });
+ 
+ 		if (!windowToUse) {
+@@ -830,6 +886,7 @@
+ 			forceNewWindow,
+ 			forceNewTabbedWindow: openConfig.forceNewTabbedWindow,
+ 			openInProjectTab: openConfig.openInProjectTab,
++			deferInitialNavigation,
+ 			filesToOpen,
+ 			windowToUse,
+ 			forceProfile: openConfig.forceProfile,
+@@ -1756,8 +1813,13 @@
+ 			}
+ 		}
+ 
+-		// Load it
+-		window.load(configuration);
++		// Register configuration even while navigation waits, so hot exit
++		// can remember every project if the process quits during restore.
++		const deferInitialNavigation = Boolean(options.deferInitialNavigation && !window.config && window.win && isHostedProjectWindow(window.win));
++		window.load(configuration, { deferInitialNavigation });
++		if (deferInitialNavigation) {
++			this.projectRestores.push(window);
++		}
+ 	}
+ 
+ 	private resolveProfileForBrowserWindow(options: IOpenBrowserWindowOptions, workspace: IAnyWorkspaceIdentifier, defaultProfile: IUserDataProfile): Promise<IUserDataProfile> | IUserDataProfile {
+diff --git a/src/vs/workbench/test/electron-browser/workbenchTestServices.ts b/src/vs/workbench/test/electron-browser/workbenchTestServices.ts
+--- a/src/vs/workbench/test/electron-browser/workbenchTestServices.ts
++++ b/src/vs/workbench/test/electron-browser/workbenchTestServices.ts
+@@ -169,6 +169,7 @@
+ 	async installShellCommand(): Promise<void> { }
+ 	async uninstallShellCommand(): Promise<void> { }
+ 	async notifyReady(): Promise<void> { }
++	async notifyProjectRestored(): Promise<void> { }
+ 	async relaunch(options?: { addArgs?: string[] | undefined; removeArgs?: string[] | undefined } | undefined): Promise<void> { }
+ 	async reload(): Promise<void> { }
+ 	async closeWindow(): Promise<void> { }

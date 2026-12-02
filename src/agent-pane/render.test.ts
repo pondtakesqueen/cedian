@@ -56,10 +56,10 @@ describe("a long thread's log", () => {
     expect(texts()).toHaveLength(ItemsView.TAIL);
     expect(texts().at(-1)).toBe(`m${ItemsView.TAIL * 2 + 49}`);
     expect(view.root.querySelector(".earlier")?.textContent).toBe(`Show ${ItemsView.TAIL} earlier of ${ItemsView.TAIL + 50}`);
-    const last = view.root.querySelector(".ubub:last-child");
+    const last = [...view.root.querySelectorAll(".ubub")].at(-1);
     expect(view.earlier()).toBe(true);
     expect(texts()).toHaveLength(ItemsView.TAIL * 2);
-    expect(view.root.querySelector(".ubub:last-child")).toBe(last);
+    expect([...view.root.querySelectorAll(".ubub")].at(-1)).toBe(last);
     expect(view.all()).toBe(true);
     expect(texts()).toHaveLength(ItemsView.TAIL * 2 + 50);
     expect(texts()[0]).toBe("m0");

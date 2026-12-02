@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as pause } from "node:timers/promises";
 import { _electron as electron } from "playwright-core";
 
 /** The executable inside a macOS .app bundle, or the path itself when it is one already. */
@@ -17,7 +18,7 @@ export function executable(app) {
   return `${app}/Contents/MacOS/${name}`;
 }
 
-/** `opts.user` and `opts.folder` reopen an earlier launch's user data and folder. */
+/** `opts.restore` reopens the windows recorded in `opts.user`, without an explicit folder. */
 export async function launch(app, settings = {}, opts = {}) {
   const scratch = mkdtempSync(join(tmpdir(), "cedian-smoke-"));
   const user = opts.user ?? join(scratch, "user");
@@ -39,6 +40,8 @@ export async function launch(app, settings = {}, opts = {}) {
     }),
   );
   const startedAt = performance.now();
+  // Chromium can report a hosted workbench WebContentsView as an `other` CDP target.
+  process.env.PW_CHROMIUM_ATTACH_TO_OTHER ??= "1";
   const electronApp = await electron.launch({
     executablePath: executable(app),
     args: [
@@ -52,13 +55,18 @@ export async function launch(app, settings = {}, opts = {}) {
       // Storage" on every launch and block the main thread behind the prompt. Kept before the
       // folder: VS Code's argument parser would take a bare argument after it as its value.
       "--use-mock-keychain",
-      "--new-window",
-      folder,
+      ...(opts.restore ? [] : ["--new-window", folder]),
     ],
     timeout: 60_000,
   });
-  const window = await electronApp.firstWindow({ timeout: 60_000 });
-  return { electronApp, window, startedAt, folder, user };
+  const deadline = Date.now() + 60_000;
+  while (Date.now() < deadline) {
+    const window = electronApp.context().pages().find((page) => /\/workbench(?:-dev)?\.html(?:[?#]|$)/.test(page.url()));
+    if (window) return { electronApp, window, startedAt, folder, user };
+    await pause(25);
+  }
+  await electronApp.close();
+  throw new Error("Timed out waiting for the workbench page");
 }
 
 /** RSS in MB of `pid` and every process under it. */

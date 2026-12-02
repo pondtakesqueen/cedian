@@ -14,6 +14,21 @@
 
 Decided 2026-10-21 in a planning discussion with the owner, then corrected the same day by a review against cedia's code ("รีวิวแผน cedian ก่อน Phase A"). The full plan, with the roadmap and risks, is the "แผนสร้าง cedian v1" doc.
 
+
+## Project tabs in the Electron build
+
+The current project-tab design lives in `CEDIAN_SPEC.md` §9. On macOS,
+one native BrowserWindow hosts the local project workbenches. Each project
+has its own logical window ID and WebContentsView in a View container
+that also holds the project's Browser blocks. Switching selects a container
+and focuses its workbench. The renderer records click-to-ready after its
+first usable paint. Editors, unsaved buffers, terminal sessions, extension
+hosts, and the Agent pane keep their per-project lifecycles. The daemon
+owns `desktop.projects` and the threads. Explicit tab close runs the VS Code
+shutdown lifecycle and keeps confirmation dialogs reachable. An approved
+close hands off to the replacement before disposal, and a veto returns to
+the prior selection.
+
 ## What cedian is
 
 The native macOS desktop for [cedia](https://github.com/pongsathonkheereekaew/cedia). cedia is the agent: loop, providers, tools, permission, sandbox, threads and trust rules all live there. cedian runs cedia, draws its threads as panes, and adds what only a desktop can give: a shared browser and terminal, editor buffers, and images and video shown inline. cedian never runs an agent loop of its own.

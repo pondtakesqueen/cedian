@@ -7,6 +7,7 @@ mod atomic;
 mod auto_archive;
 mod cedia;
 mod clone_ignored;
+mod composer_drafts;
 mod daemon;
 mod desktop_lock;
 mod desktop_settings;

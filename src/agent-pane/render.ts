@@ -17,6 +17,9 @@ export function renderItems(doc: Document, items: Item[]): HTMLElement {
  * streaming answer or thinking grows in its own element, and a run of tools or a thinking the
  * person opened stays open as it changes.
  */
+/** Items to a history batch (see `update`). */
+const BATCH = 64;
+
 export class ItemsView {
   /** How many of the latest items a thread opens with, and how many more each step up draws. */
   static readonly TAIL = 200;
@@ -28,6 +31,9 @@ export class ItemsView {
   /** How many of the latest items are drawn: a long thread opens on its end, not all of it. */
   private shown = ItemsView.TAIL;
   private readonly more: HTMLElement;
+  private batches = new Map<number, HTMLElement>();
+  /** The items' elements the last update drew or changed; the rest were left as they were. */
+  changed: HTMLElement[] = [];
 
   constructor(private readonly doc: Document) {
     this.col = el(doc, "div", "col");
@@ -46,12 +52,17 @@ export class ItemsView {
   update(items: Item[]): HTMLElement {
     this.items = items;
     const start = this.hidden;
+    const changed: HTMLElement[] = [];
     const next = items.map((item, i) => {
       if (i < start) return undefined;
       const old = this.drawn[i];
       if (old && same(old.item, item)) return old;
-      if (old && grow(this.doc, old.node, old.item, item)) return { item, node: labelled(old.node, item) };
+      if (old && grow(this.doc, old.node, old.item, item)) {
+        changed.push(old.node);
+        return { item, node: labelled(old.node, item) };
+      }
       const node = labelled(renderItem(this.doc, item), item);
+      changed.push(node);
       // The same run of tools at the same place, redrawn: open if the person had it open.
       if (old && old.item.k === item.k && old.node instanceof this.doc.defaultView!.HTMLDetailsElement && (old.node as HTMLDetailsElement).open) node.setAttribute("open", "");
       return { item, node };
@@ -61,9 +72,27 @@ export class ItemsView {
       this.more.textContent = `Show ${Math.min(start, ItemsView.TAIL)} earlier of ${start}`;
       nodes.push(this.more);
     }
-    for (let i = start; i < next.length; i++) nodes.push(next[i]!.node);
+    // Every item but the last sits in a batch of BATCH by its place in the thread, each laid out
+    // on its own (contain: layout), so the streaming last item lays out one batch's worth, not
+    // every item drawn (all of a 10k-block thread once find drew it: 50 ms a frame).
+    const batches = new Map<number, HTMLElement>();
+    const members = new Map<number, HTMLElement[]>();
+    for (let i = start; i < next.length - 1; i++) {
+      const b = Math.floor(i / BATCH);
+      if (!members.has(b)) members.set(b, []);
+      members.get(b)!.push(next[i]!.node);
+    }
+    for (const [b, kids] of members) {
+      const batch = this.batches.get(b) ?? el(this.doc, "div", "history-batch");
+      setChildren(batch, kids);
+      batches.set(b, batch);
+      nodes.push(batch);
+    }
+    this.batches = batches;
+    if (next.length > start) nodes.push(next[next.length - 1]!.node);
     setChildren(this.col, nodes);
     this.drawn = next;
+    this.changed = changed;
     return this.root;
   }
 

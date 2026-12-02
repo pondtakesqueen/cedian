@@ -2686,8 +2686,7 @@ fn a_thread_that_has_not_run_yet_has_nothing_to_review() {
         cwd: harness.cwd.clone(),
         thread: "t-new".into(),
     });
-    let (_, seen) =
-        window.until(|n| matches!(n, Notice::Review { .. } | Notice::Error { .. }));
+    let (_, seen) = window.until(|n| matches!(n, Notice::Review { .. } | Notice::Error { .. }));
     let Some(Notice::Review { review, thread }) = seen.last() else {
         panic!("{seen:?}");
     };
@@ -2716,7 +2715,11 @@ fn the_list_carries_only_the_messages_still_waiting() {
             let thread = &threads[0].thread;
             assert_eq!(thread.pending, ["m2"]);
             let ids: Vec<_> = thread.messages.iter().map(|m| m.id.as_str()).collect();
-            assert_eq!(ids, ["m2"], "a delivered message is in the thread's log, not the list");
+            assert_eq!(
+                ids,
+                ["m2"],
+                "a delivered message is in the thread's log, not the list"
+            );
         }
         other => panic!("{other:?}"),
     }

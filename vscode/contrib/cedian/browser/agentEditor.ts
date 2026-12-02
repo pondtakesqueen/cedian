@@ -9,6 +9,7 @@ import { mainWindow } from '../../../../base/browser/window.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { URI } from '../../../../base/common/uri.js';
+import { generateUuid } from '../../../../base/common/uuid.js';
 import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { IEditorOptions } from '../../../../platform/editor/common/editor.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -32,7 +33,7 @@ export class CedianAgentInput extends EditorInput {
 	static readonly ID = 'workbench.input.cedian.agent';
 
 	/** The thread the pane shows; it follows the pane when the person picks another there. */
-	constructor(public thread: string | undefined) {
+	constructor(public thread: string | undefined, readonly draftSlot = generateUuid()) {
 		super();
 	}
 
@@ -68,13 +69,13 @@ export class CedianAgentInputSerializer implements IEditorSerializer {
 	}
 
 	serialize(input: CedianAgentInput): string {
-		return JSON.stringify({ thread: input.thread ?? null });
+		return JSON.stringify({ thread: input.thread ?? null, draftSlot: input.draftSlot });
 	}
 
 	deserialize(_instantiationService: IInstantiationService, serialized: string): CedianAgentInput | undefined {
 		try {
-			const { thread } = JSON.parse(serialized) as { thread?: unknown };
-			return new CedianAgentInput(typeof thread === 'string' ? thread : undefined);
+			const { thread, draftSlot } = JSON.parse(serialized) as { thread?: unknown; draftSlot?: unknown };
+			return new CedianAgentInput(typeof thread === 'string' ? thread : undefined, typeof draftSlot === 'string' && draftSlot ? draftSlot : undefined);
 		} catch {
 			return undefined;
 		}
@@ -133,7 +134,7 @@ export class CedianAgentEditor extends EditorPane {
 			return;
 		}
 		if (!this.pane) {
-			this.draw(this.container);
+			this.draw(this.container, input.draftSlot);
 		}
 		const pane = this.pane;
 		if (!pane) {
@@ -147,7 +148,7 @@ export class CedianAgentEditor extends EditorPane {
 		this.follow.value = toDisposable(this.daemon.client.onAny(() => { input.thread = pane.thread; }));
 	}
 
-	private draw(container: HTMLElement): void {
+	private draw(container: HTMLElement, draftSlot: string): void {
 		const folder = projectFolder(this.workspace);
 		if (!folder) {
 			return;
@@ -165,7 +166,7 @@ export class CedianAgentEditor extends EditorPane {
 		}));
 		const wire = CedianPanes.wire(this.daemon.client);
 		// VS Code makes every element from the main window's document, a popped-out window's included.
-		const pane = new AgentPane(mainWindow.document, wire, host);
+		const pane = new AgentPane(mainWindow.document, wire, { ...host, draftSlot });
 		this.pane = pane;
 		this.drawn.add({ dispose: () => { pane.dispose(); wire.dispose(); this.pane = undefined; } });
 		const scoped = this.drawn.add(this.contextKeyService.createScoped(container));

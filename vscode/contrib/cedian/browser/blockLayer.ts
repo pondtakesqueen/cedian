@@ -20,7 +20,7 @@ import { AUX_WINDOW_GROUP, IEditorService } from '../../../services/editor/commo
 import { IWorkbenchLayoutService, Parts } from '../../../services/layout/browser/layoutService.js';
 import { moving } from './blocks/motion.js';
 import { BlockLayer } from './blocks/layer.js';
-import { floatingIn, sameFloating, withFloating, type Floating } from './blocks/layout.js';
+import { floatingIn, projectLayout, sameFloating, withFloating, type Floating } from './blocks/layout.js';
 import { layoutName, layoutsIn, withCurrent, withLayout, withoutLayout, type NamedLayout } from './blocks/layouts.js';
 import { AgentBlock } from './agent-pane/floating.js';
 import { AgentPane, type SideSource } from './agent-pane/pane.js';
@@ -49,6 +49,7 @@ export class CedianBlockLayer extends Disposable implements IWorkbenchContributi
 	private readonly layer: BlockLayer;
 	/** The native page floating now, when it is: docking or tearing it off gives its input back. */
 	private native: NativeBrowserBlock | undefined;
+	private floatingBrowser = false;
 	private desktop: Desktop = {};
 	private restored = false;
 
@@ -145,29 +146,40 @@ export class CedianBlockLayer extends Disposable implements IWorkbenchContributi
 	/**
 	 * Floats the native page at `at`: its tab closes with the page kept (the input's disposal is
 	 * vetoed), and a block over the window lays the same page out where it rests. With none open
-	 * yet, a blank one opens first.
+	 * yet, opens the saved address or a blank page.
 	 */
 	private async floatBrowserAt(at: Floating | undefined, quiet: boolean): Promise<void> {
-		let input = this.nativeInput();
-		if (!input) {
-			await this.commands.executeCommand('workbench.action.browser.open', 'about:blank');
-			input = this.nativeInput();
-		}
-		if (!input || this.layer.has('browser')) {
+		if (this.floatingBrowser || this.layer.has('browser')) {
 			return;
 		}
-		const model = await modelOf(input);
-		if (!model || this.layer.has('browser')) {
-			return;
-		}
-		const keep = input.onBeforeDispose(e => e.veto());
+		this.floatingBrowser = true;
 		try {
-			await this.editorService.closeEditors(this.editorService.findEditors(input));
+			const existing = this.nativeInput();
+			if (!existing) {
+				await this.commands.executeCommand('workbench.action.browser.open', at?.url ?? 'about:blank');
+			}
+			const input = existing ?? this.nativeInput();
+			if (!input) {
+				return;
+			}
+			const model = await modelOf(input);
+			if (!model) {
+				return;
+			}
+			const keep = input.onBeforeDispose(e => e.veto());
+			try {
+				await this.editorService.closeEditors(this.editorService.findEditors(input));
+			} finally {
+				keep.dispose();
+			}
+			this.native = new NativeBrowserBlock(input, model, at?.url, () => this.keep(this.layer.floating()));
+			this.layer.float(this.native, at, quiet);
+			if (quiet && existing && at?.url && model.url !== at.url) {
+				await model.loadURL(at.url);
+			}
 		} finally {
-			keep.dispose();
+			this.floatingBrowser = false;
 		}
-		this.native = new NativeBrowserBlock(input, model);
-		this.layer.float(this.native, at, quiet);
 	}
 
 	/** Floats `thread` (a new thread when none) in an agent pane of its own over the window. */
@@ -332,13 +344,13 @@ export class CedianBlockLayer extends Disposable implements IWorkbenchContributi
 		if (!folder || !kept) {
 			return;
 		}
-		this.write(withLayout(this.desktop, folder.fsPath, { name: kept, pip: this.layer.floating(), groups: this.editorGroups.getLayout() }));
+		this.write(folder.fsPath, withLayout(this.desktop, folder.fsPath, { name: kept, pip: this.layer.floating(), groups: this.editorGroups.getLayout() }));
 	}
 
 	deleteLayout(name: string): void {
 		const folder = this.folder();
 		if (folder) {
-			this.write(withoutLayout(this.desktop, folder.fsPath, name));
+			this.write(folder.fsPath, withoutLayout(this.desktop, folder.fsPath, name));
 		}
 	}
 
@@ -357,7 +369,7 @@ export class CedianBlockLayer extends Disposable implements IWorkbenchContributi
 			}
 		}
 		this.applyFloating(folder, layout.pip);
-		this.write(withCurrent(this.desktop, folder.fsPath, name));
+		this.write(folder.fsPath, withCurrent(this.desktop, folder.fsPath, name));
 	}
 
 	/** The `n`th layout (from 0), for ⌘⌥1–9. */
@@ -390,10 +402,18 @@ export class CedianBlockLayer extends Disposable implements IWorkbenchContributi
 	}
 
 	/** Asks the daemon to keep `layout` as `desktop.layout`; until its notice, it is what is kept. */
-	private write(layout: Record<string, unknown>): void {
+	private write(cwd: string, layout: Record<string, unknown>): void {
+		const before = projectLayout(this.desktop, cwd);
+		const after = projectLayout({ layout }, cwd);
+		const changes = Object.fromEntries([...new Set([...Object.keys(before), ...Object.keys(after)])]
+			.filter(key => before[key] !== after[key])
+			.map(key => [key, after[key] ?? null]));
+		if (!Object.keys(changes).length) {
+			return;
+		}
 		this.desktop = { ...this.desktop, layout };
 		this.showLayoutName();
-		this.daemon.client.request({ op: 'set_desktop', key: 'layout', value: layout });
+		this.daemon.client.request({ op: 'patch_project_layout', cwd, changes });
 	}
 
 	/** Opens what floated in this project when the last window closed. */
@@ -414,11 +434,15 @@ export class CedianBlockLayer extends Disposable implements IWorkbenchContributi
 	/** Asks the daemon to keep what floats now, when it differs from what it keeps. */
 	private keep(floating: Floating[]): void {
 		const folder = this.folder();
+		const url = this.native?.url;
+		if (url) {
+			floating = floating.map(block => block.kind === 'browser' ? { ...block, url } : block);
+		}
 		if (!folder || sameFloating(floating, floatingIn(this.desktop, folder.fsPath))) {
 			return;
 		}
 		// The daemon's notice follows; until then, what was asked is what floats.
-		this.write(withFloating(this.desktop, folder.fsPath, floating));
+		this.write(folder.fsPath, withFloating(this.desktop, folder.fsPath, floating));
 	}
 }
 
