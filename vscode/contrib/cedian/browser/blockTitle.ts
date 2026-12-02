@@ -25,6 +25,8 @@ export class CedianBlockTitle extends Disposable implements IWorkbenchContributi
 	static readonly ID = 'workbench.contrib.cedian.blockTitle';
 
 	private readonly shown = new WeakMap<HTMLElement, string>();
+	/** The side blocks' title areas: the only places a terminal's title shows, so the only places looked in. */
+	private readonly titles: Element[] = [];
 
 	constructor(@IWorkbenchLayoutService private readonly layout: IWorkbenchLayoutService) {
 		super();
@@ -34,6 +36,7 @@ export class CedianBlockTitle extends Disposable implements IWorkbenchContributi
 			// The title area is the part's own and lives as long as it; the labels inside it come and go.
 			const title = layout.getContainer(mainWindow, part)?.querySelector(':scope > .title');
 			if (title) {
+				this.titles.push(title);
 				observer.observe(title, { childList: true, subtree: true, characterData: true });
 			}
 		}
@@ -43,7 +46,8 @@ export class CedianBlockTitle extends Disposable implements IWorkbenchContributi
 
 	private check(): void {
 		const workbench = this.layout.mainContainer;
-		for (const label of workbench.querySelectorAll<HTMLElement>(LABEL)) {
+		// A busy terminal renames its tab often; look in the title areas, not the whole workbench.
+		for (const label of this.titles.flatMap(title => [...title.querySelectorAll<HTMLElement>(LABEL)])) {
 			if (label.classList.contains('cedian-title-leaving')) {
 				continue;
 			}
