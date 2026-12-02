@@ -4,7 +4,7 @@
    and, under it, its PR and worktree. */
 .cedian-thread-list { display: flex; flex-direction: column; height: 100%; font-family: var(--cedian-font-ui); font-size: var(--cedian-ui-size, 13px); color: var(--cedian-text); }
 .cedian-thread-list .top { flex: none; display: flex; flex-direction: column; gap: 1px; padding: 8px 8px 4px; }
-.cedian-thread-list .search { height: 28px; margin-top: 6px; padding: 0 10px; border: 0; border-radius: 8px; background: var(--cedian-hover); color: inherit; font: inherit; font-size: 12.5px; }
+.cedian-thread-list .search { height: 28px; margin-top: 6px; padding: 0 10px; border: 0; border-radius: 8px; background: var(--cedian-hover); color: inherit; font: inherit; font-size: 13px; }
 .cedian-thread-list .search::placeholder { color: var(--cedian-text-faint); }
 .cedian-thread-list .search:focus { outline: 2px solid var(--cedian-accent); outline-offset: -1px; background: var(--cedian-sheet); }
 .cedian-thread-list .row-btn, .cedian-thread-list .thread-row { display: flex; width: 100%; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
@@ -18,7 +18,7 @@
 .cedian-thread-list .thread-row.on { background: var(--cedian-sel); }
 .cedian-thread-list .thread-row .line { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .cedian-thread-list .thread-row .title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cedian-thread-list .thread-row .meta { padding-left: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--cedian-text-muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.cedian-thread-list .thread-row .meta { padding-left: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--cedian-text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .cedian-thread-list .thread-row .note { flex: none; color: var(--cedian-text-muted); font-size: 12px; }
 .cedian-thread-list .thread-row .note.n-asking { color: var(--cedian-accent-text); }
 .cedian-thread-list .thread-row .note.n-failed { color: var(--cedian-failed); }

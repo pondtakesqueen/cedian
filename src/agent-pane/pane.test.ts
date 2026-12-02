@@ -370,7 +370,10 @@ describe("agent pane", () => {
     emit({ kind: "threads", cwd: "/r", threads: [info({ status: "asking", state: "asking", question: { question: "ลบไฟล์เก่าด้วยไหม", options: ["ลบ", "เก็บไว้"] }, todo: [{ state: "done", text: "อ่าน" }, { state: "doing", text: "แก้" }] })] });
     pane.openThread("t-1");
     expect(pane.root.querySelector(".ask .q")?.textContent).toBe("ลบไฟล์เก่าด้วยไหม");
-    expect(pane.root.querySelector(".todo .ch")?.getAttribute("aria-label")).toBe("Steps 1/2");
+    // The question and the plan wait over the composer; the plan folds to the step it is on.
+    expect(pane.root.querySelector(".dock .pinned .ask")).not.toBeNull();
+    expect(pane.root.querySelector(".todo .ch")?.getAttribute("aria-label")).toBe("Steps 1/2, now: แก้");
+    expect(pane.root.querySelector<HTMLDetailsElement>(".dock .pinned details.todo")?.open).toBe(false);
     expect(pane.root.querySelector<HTMLElement>(".todo .bar i")?.style.width).toBe("50%");
     buttons(pane.root, "เก็บไว้")[0]!.click();
     expect(last()).toEqual({ op: "prompt", cwd: "/r", text: "เก็บไว้", thread: "t-1", worktree: false });
@@ -722,9 +725,9 @@ describe("agent pane", () => {
     expect(pane.root.querySelector(".ubub")).toBe(user);
     const answer = pane.root.querySelector(".ans")!;
     expect(answer.textContent).toBe("on it");
-    // The final block replaces it, drawn whole.
+    // The final block settles it in its own element, so a selection in it survives.
     emit({ kind: "blocks", thread: "t-1", from: 1, blocks: [{ kind: "thinking", text: "hmm", streaming: false, ms: 1000 }, { kind: "text", text: "on it", streaming: false }], run_cost: 0 } as Notice);
-    expect(pane.root.querySelector(".ans")).not.toBe(answer);
+    expect(pane.root.querySelector(".ans")).toBe(answer);
     expect(pane.root.querySelector(".ans")!.className).toBe("ans");
   });
 
@@ -1038,5 +1041,93 @@ describe("agent pane header and composer", () => {
       expect(pill.querySelector(`svg.${icon}`)).not.toBeNull();
       expect(pill.title).toBe(title);
     }
+  });
+});
+
+describe("agent pane while a thread streams", () => {
+  const models = { default: "a/m", models: [{ ref: "a/m", label: "M", provider: "a", available: true, contextWindow: 200000, effort: false }], modes: [] };
+  const permissions = { default: "workspace", modes: [{ mode: "read-only", label: "Read", description: "" }, { mode: "workspace", label: "Write", description: "" }] };
+  const streaming = () => {
+    const t = setup();
+    t.emit({ kind: "choices", models, permissions } as Notice);
+    t.emit({ kind: "threads", cwd: "/r", threads: [info({ status: "working", state: "working", pending: ["m-1"], messages: [{ id: "m-1", from: "user", text: "later", at: "" }] })] });
+    t.pane.openThread("t-1");
+    t.emit({ kind: "blocks", thread: "t-1", from: 0, blocks: [{ kind: "user", text: "fix", images: [] }, { kind: "text", text: "on", streaming: true }], run_cost: 0 });
+    t.emit({ kind: "caught", thread: "t-1" });
+    return t;
+  };
+  const controls = (root: HTMLElement) => ({
+    picker: root.querySelector("select.threads"),
+    permission: root.querySelector('select[data-chip="permission"]'),
+    model: root.querySelector('select[data-chip="model"]'),
+    queued: buttons(root, "Stop and send")[0],
+  });
+
+  it("keeps the header's, the composer's and the queue's controls in place as text streams in", () => {
+    const { pane, emit } = streaming();
+    const before = controls(pane.root);
+    expect(Object.values(before).every(Boolean)).toBe(true);
+    emit({ kind: "text", thread: "t-1", index: 1, append: " it" });
+    emit({ kind: "blocks", thread: "t-1", from: 1, blocks: [{ kind: "text", text: "on it, done", streaming: true }], run_cost: 0.01 });
+    expect(pane.root.querySelector(".ans")?.textContent).toBe("on it, done");
+    const after = controls(pane.root);
+    expect(after.picker).toBe(before.picker);
+    expect(after.permission).toBe(before.permission);
+    expect(after.model).toBe(before.model);
+    expect(after.queued).toBe(before.queued);
+  });
+
+  it("leaves the pane as drawn for another thread's notice", () => {
+    const { pane, emit } = streaming();
+    const log = pane.root.querySelector(".log")!.innerHTML;
+    const picker = pane.root.querySelector("select.threads");
+    emit({ kind: "blocks", thread: "t-2", from: 0, blocks: [{ kind: "text", text: "elsewhere", streaming: true }], run_cost: 5 });
+    emit({ kind: "text", thread: "t-2", index: 0, append: " more" });
+    emit({ kind: "status", thread: "t-2", status: "done" });
+    emit({ kind: "threads", cwd: "/other", threads: [] });
+    expect(pane.root.querySelector(".log")!.innerHTML).toBe(log);
+    expect(pane.root.querySelector("select.threads")).toBe(picker);
+  });
+
+  it("still draws what changed in the header and composer", () => {
+    const { pane, emit } = streaming();
+    emit({ kind: "blocks", thread: "t-1", from: 1, blocks: [{ kind: "text", text: "on", streaming: false }], run_cost: 0.25 });
+    expect(pane.root.textContent).toContain("$0.25");
+    emit({ kind: "status", thread: "t-1", status: "done" });
+    expect(pane.composer.placeholder).not.toContain("waits");
+  });
+});
+
+describe("agent pane answers", () => {
+  it("draws an answer's markdown and opens its links outside the window", () => {
+    const urls: string[] = [];
+    const { pane, emit } = setup({ openUrl: (u) => urls.push(u) });
+    emit({ kind: "threads", cwd: "/r", threads: [info({})] });
+    pane.openThread("t-1");
+    emit({ kind: "blocks", thread: "t-1", from: 0, blocks: [{ kind: "text", text: "Done: see [the PR](https://github.com/o/r/pull/2).\n\n```sh\nnpm test\n```", streaming: false }], run_cost: 0 });
+    const ans = pane.root.querySelector(".ans")!;
+    expect(ans.querySelector("pre code")?.textContent).toBe("npm test");
+    const link = ans.querySelector("a")!;
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+    link.dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(true);
+    expect(urls).toEqual(["https://github.com/o/r/pull/2"]);
+  });
+});
+
+describe("agent pane cards", () => {
+  it("offers one Commit: the Git card's goes while the commit card under the turn shows", () => {
+    const { pane, emit } = setup();
+    emit({ kind: "welcome", daemon: "0", cedia: { Ok: { name: "cedia", version: "1", protocol: "x", capabilities: ["commit"] } } } as Notice);
+    emit({ kind: "threads", cwd: "/r", threads: [info({})] });
+    pane.openThread("t-1");
+    emit({ kind: "git", thread: "t-1", state: { Ok: { branch: "fix", base: "origin/main", ahead: 0, behind: 0, upstream: null, unpushed: 0, changed: 1 } } });
+    pane.root.querySelector<HTMLButtonElement>(".chip.git")!.click();
+    expect(buttons(pane.root, "Commit")).toHaveLength(1);
+    expect(pane.root.querySelector(".card.git")?.textContent).toContain("Commit");
+    emit({ kind: "review", thread: "t-1", review: { files: [{ path: "a.ts", added: 1, removed: 0, binary: false, hunks: [] }] } as Review });
+    expect(buttons(pane.root, "Commit")).toHaveLength(1);
+    expect(pane.root.querySelector(".card.git")?.textContent).not.toContain("Commit");
+    expect(pane.root.querySelector(".card.ship")?.textContent).toContain("Commit");
   });
 });

@@ -501,13 +501,44 @@ pub fn list_threads(dir: &Path) -> anyhow::Result<Vec<ThreadSummary>> {
         else {
             continue;
         };
-        match read_thread(dir, id) {
+        match read_thread_cached(dir, id, &path) {
             Ok(thread) => threads.push(thread),
             Err(error) => log::warn!("{error:#}"),
         }
     }
     threads.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
     Ok(threads)
+}
+
+/// A thread file's size and change time when it was last read, and what it said.
+type Cached = (u64, Option<std::time::SystemTime>, ThreadSummary);
+
+/// [`read_thread`], reusing the last read while the file's size and change time are the same:
+/// the list is read again on every change to any thread, and a project with many long threads
+/// otherwise parses every line of every file each time.
+fn read_thread_cached(dir: &Path, id: &str, path: &Path) -> anyhow::Result<ThreadSummary> {
+    static CACHE: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<PathBuf, Cached>>,
+    > = std::sync::OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    let meta = std::fs::metadata(path).ok();
+    let key = meta.as_ref().map(|m| (m.len(), m.modified().ok()));
+    if let Some((len, modified)) = key
+        && let Some((l, m, thread)) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(path)
+        && *l == len
+        && *m == modified
+        && modified.is_some()
+    {
+        return Ok(thread.clone());
+    }
+    let thread = read_thread(dir, id)?;
+    if let Some((len, modified)) = key {
+        cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(path.to_path_buf(), (len, modified, thread.clone()));
+    }
+    Ok(thread)
 }
 
 #[cfg(test)]
@@ -677,5 +708,33 @@ mod tests {
             ["m1"]
         );
         assert!(thread.pending.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod cache_tests {
+    use super::*;
+
+    #[test]
+    fn the_list_sees_a_thread_change_after_reading_it_once() {
+        let dir = std::env::temp_dir().join(format!("cedian-list-cache-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("t-1.jsonl");
+        std::fs::write(
+            &file,
+            "{\"kind\":\"open\",\"title\":\"One\",\"task\":\"t\",\"at\":\"1\"}\n",
+        )
+        .unwrap();
+        assert_eq!(list_threads(&dir).unwrap()[0].title, "One");
+        assert_eq!(
+            list_threads(&dir).unwrap()[0].title,
+            "One",
+            "read from the cache"
+        );
+        let mut text = std::fs::read_to_string(&file).unwrap();
+        text.push_str("{\"kind\":\"title\",\"title\":\"Two\",\"at\":\"2\"}\n");
+        std::fs::write(&file, text).unwrap();
+        assert_eq!(list_threads(&dir).unwrap()[0].title, "Two");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
