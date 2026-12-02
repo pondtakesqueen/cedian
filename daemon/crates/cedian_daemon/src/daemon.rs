@@ -1624,6 +1624,11 @@ impl Daemon {
         let slug = project_key(cwd);
         let result = (|| {
             let summary = self.summary(&slug, thread)?;
+            // A thread that has not run yet (queued, or just opened) has changed nothing: an empty
+            // review, not an error the pane would show in red.
+            if decision.is_none() && summary.sessions.is_empty() {
+                return anyhow::Ok((cedian_review::Review::default(), None));
+            }
             let changes = Changes::of(&self.home, &slug, &summary)?;
             let mut decisions = self.decisions.load(thread);
             let mut review = changes.review(&self.home, &decisions)?;

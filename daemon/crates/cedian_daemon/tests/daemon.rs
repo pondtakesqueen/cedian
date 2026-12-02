@@ -2674,3 +2674,23 @@ fn creator_mode_gives_a_run_creator_on_only_when_the_owner_turned_it_on_and_cedi
     assert!(!on(&run("\"creator\"", false)));
     assert!(!on(&run("\"todo\"", true)));
 }
+
+#[test]
+fn a_thread_that_has_not_run_yet_has_nothing_to_review() {
+    let harness = start("edit-and-check");
+    std::fs::create_dir_all(&harness.threads).expect("threads");
+    let open = serde_json::json!({"kind": "open", "at": "2026-12-02T00:00:00Z", "title": "Later", "task": "later"});
+    std::fs::write(harness.threads.join("t-new.jsonl"), format!("{open}\n")).expect("thread");
+    let mut window = Window::connect(&harness);
+    window.ask(Request::Review {
+        cwd: harness.cwd.clone(),
+        thread: "t-new".into(),
+    });
+    let (_, seen) =
+        window.until(|n| matches!(n, Notice::Review { .. } | Notice::Error { .. }));
+    let Some(Notice::Review { review, thread }) = seen.last() else {
+        panic!("{seen:?}");
+    };
+    assert_eq!(thread, "t-new");
+    assert!(review.files.is_empty(), "{review:?}");
+}
