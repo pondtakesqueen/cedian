@@ -2694,3 +2694,30 @@ fn a_thread_that_has_not_run_yet_has_nothing_to_review() {
     assert_eq!(thread, "t-new");
     assert!(review.files.is_empty(), "{review:?}");
 }
+
+#[test]
+fn the_list_carries_only_the_messages_still_waiting() {
+    let harness = start("edit-and-check");
+    std::fs::create_dir_all(&harness.threads).expect("threads dir");
+    std::fs::write(
+        harness.threads.join("t-0000000d.jsonl"),
+        "{\"at\":\"2026-10-22T03:00:00.000Z\",\"kind\":\"open\",\"title\":\"x\",\"task\":\"x\"}\n\
+         {\"at\":\"2026-10-22T03:00:01.000Z\",\"kind\":\"message\",\"id\":\"m1\",\"from\":\"user\",\"text\":\"seen\"}\n\
+         {\"at\":\"2026-10-22T03:00:02.000Z\",\"kind\":\"delivered\",\"ids\":[\"m1\"],\"sessionId\":\"s1\"}\n\
+         {\"at\":\"2026-10-22T03:00:03.000Z\",\"kind\":\"message\",\"id\":\"m2\",\"from\":\"user\",\"text\":\"waiting\"}\n",
+    )
+    .expect("thread");
+    let mut window = Window::connect(&harness);
+    window.ask(Request::Threads {
+        cwd: harness.cwd.clone(),
+    });
+    match window.next() {
+        Notice::Threads { threads, .. } => {
+            let thread = &threads[0].thread;
+            assert_eq!(thread.pending, ["m2"]);
+            let ids: Vec<_> = thread.messages.iter().map(|m| m.id.as_str()).collect();
+            assert_eq!(ids, ["m2"], "a delivered message is in the thread's log, not the list");
+        }
+        other => panic!("{other:?}"),
+    }
+}

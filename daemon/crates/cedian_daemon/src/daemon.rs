@@ -482,11 +482,14 @@ impl Daemon {
 
     pub(crate) fn threads(&mut self, slug: &str) -> anyhow::Result<Vec<ThreadInfo>> {
         let mut threads = Vec::new();
-        for thread in list_threads(&threads_dir(&self.home, slug))? {
+        for mut thread in list_threads(&threads_dir(&self.home, slug))? {
             // A side chat is shown only by the window that asked for it, beside its thread.
             if thread.side {
                 continue;
             }
+            // The list sends what is still waiting (the queue); a delivered message is in the
+            // thread's log, and every message of every thread made the list grow with each turn.
+            thread.messages.retain(|m| thread.pending.contains(&m.id));
             // A window showing the thread as it changes counts as seeing it.
             if self.read_by_anyone(&thread.id) {
                 self.seen.mark(slug, &thread.id, &thread.updated_at);
