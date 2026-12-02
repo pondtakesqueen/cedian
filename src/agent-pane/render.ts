@@ -18,18 +18,36 @@ export function renderItems(doc: Document, items: Item[]): HTMLElement {
  * person opened stays open as it changes.
  */
 export class ItemsView {
+  /** How many of the latest items a thread opens with, and how many more each step up draws. */
+  static readonly TAIL = 200;
   readonly root: HTMLElement;
   private readonly col: HTMLElement;
-  private drawn: { item: Item; node: HTMLElement }[] = [];
+  /** By the item's place in the thread; the items above the drawn ones are not drawn. */
+  private drawn: ({ item: Item; node: HTMLElement } | undefined)[] = [];
+  private items: Item[] = [];
+  /** How many of the latest items are drawn: a long thread opens on its end, not all of it. */
+  private shown = ItemsView.TAIL;
+  private readonly more: HTMLElement;
 
   constructor(private readonly doc: Document) {
     this.col = el(doc, "div", "col");
     this.root = el(doc, "div", "conv");
     this.root.append(this.col);
+    this.more = el(doc, "button", "btn small earlier");
+    (this.more as HTMLButtonElement).type = "button";
+    this.more.addEventListener("click", () => this.earlier());
+  }
+
+  /** Items above the drawn ones. */
+  get hidden(): number {
+    return Math.max(0, this.items.length - this.shown);
   }
 
   update(items: Item[]): HTMLElement {
+    this.items = items;
+    const start = this.hidden;
     const next = items.map((item, i) => {
+      if (i < start) return undefined;
       const old = this.drawn[i];
       if (old && same(old.item, item)) return old;
       if (old && grow(this.doc, old.node, old.item, item)) return { item, node: labelled(old.node, item) };
@@ -38,9 +56,41 @@ export class ItemsView {
       if (old && old.item.k === item.k && old.node instanceof this.doc.defaultView!.HTMLDetailsElement && (old.node as HTMLDetailsElement).open) node.setAttribute("open", "");
       return { item, node };
     });
-    setChildren(this.col, next.map((d) => d.node));
+    const nodes: HTMLElement[] = [];
+    if (start > 0) {
+      this.more.textContent = `Show ${Math.min(start, ItemsView.TAIL)} earlier of ${start}`;
+      nodes.push(this.more);
+    }
+    for (let i = start; i < next.length; i++) nodes.push(next[i]!.node);
+    setChildren(this.col, nodes);
     this.drawn = next;
     return this.root;
+  }
+
+  /** Draws the next step of earlier items, keeping what is on screen where it was; false when all are drawn. */
+  earlier(): boolean {
+    if (this.hidden === 0) return false;
+    this.shown += ItemsView.TAIL;
+    this.keepPlace(() => this.update(this.items));
+    return true;
+  }
+
+  /** Draws every item (find searches what is drawn); false when all were drawn already. */
+  all(): boolean {
+    if (this.hidden === 0) return false;
+    this.shown = Number.POSITIVE_INFINITY;
+    this.keepPlace(() => this.update(this.items));
+    return true;
+  }
+
+  /** Runs `draw`, then scrolls the log by what was added above, so the items on screen stay put. */
+  private keepPlace(draw: () => void): void {
+    const scroller = this.root.parentElement;
+    const height = scroller?.scrollHeight ?? 0;
+    const top = scroller?.scrollTop ?? 0;
+    draw();
+    // Set, not added to: the browser's own scroll anchoring may have moved it already.
+    if (scroller) scroller.scrollTop = top + scroller.scrollHeight - height;
   }
 }
 

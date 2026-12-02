@@ -52,6 +52,8 @@ export class FindBar {
     private readonly pane: HTMLElement,
     private readonly log: HTMLElement,
     private readonly closed: () => void = () => {},
+    /** Before a search: draws what the log left out (a long thread's earlier items). */
+    private readonly widen: () => void = () => {},
   ) {}
 
   get isOpen(): boolean {
@@ -108,6 +110,7 @@ export class FindBar {
   }
 
   private search(fromStart: boolean): void {
+    if (this.input!.value.trim()) this.widen();
     this.hits = findIn(this.log, this.input!.value);
     this.at = fromStart ? 0 : Math.min(this.at, Math.max(0, this.hits.length - 1));
     this.show(fromStart);

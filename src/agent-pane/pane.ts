@@ -301,7 +301,11 @@ export class AgentPane {
       e.preventDefault();
       this.host.openUrl(a.getAttribute("href")!);
     });
-    this.findBar = new FindBar(doc, this.root, this.log, () => this.input.focus());
+    this.findBar = new FindBar(doc, this.root, this.log, () => this.input.focus(), () => this.itemsView.all());
+    // A long thread opens on its latest items; scrolling near the top draws the ones before.
+    this.log.addEventListener("scroll", () => {
+      if (this.log.scrollTop < this.log.clientHeight && this.itemsView.hidden > 0) this.itemsView.earlier();
+    }, { passive: true });
     this.input.addEventListener("input", () => this.typed());
     this.input.addEventListener("keydown", (e) => this.key(e));
     this.input.addEventListener("paste", (e) => {

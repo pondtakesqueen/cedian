@@ -45,3 +45,34 @@ describe("the log's items as they stream", () => {
     expect(first.hasAttribute("aria-busy")).toBe(false);
   });
 });
+
+describe("a long thread's log", () => {
+  const users = (n: number): Item[] => Array.from({ length: n }, (_, i) => ({ k: "user", text: `m${i}`, images: 0 }));
+
+  it("opens on its latest items, and draws earlier ones a step at a time, then all", () => {
+    const view = new ItemsView(document);
+    view.update(users(ItemsView.TAIL * 2 + 50));
+    const texts = () => [...view.root.querySelectorAll(".ubub")].map((n) => n.textContent);
+    expect(texts()).toHaveLength(ItemsView.TAIL);
+    expect(texts().at(-1)).toBe(`m${ItemsView.TAIL * 2 + 49}`);
+    expect(view.root.querySelector(".earlier")?.textContent).toBe(`Show ${ItemsView.TAIL} earlier of ${ItemsView.TAIL + 50}`);
+    const last = view.root.querySelector(".ubub:last-child");
+    expect(view.earlier()).toBe(true);
+    expect(texts()).toHaveLength(ItemsView.TAIL * 2);
+    expect(view.root.querySelector(".ubub:last-child")).toBe(last);
+    expect(view.all()).toBe(true);
+    expect(texts()).toHaveLength(ItemsView.TAIL * 2 + 50);
+    expect(texts()[0]).toBe("m0");
+    expect(view.root.querySelector(".earlier")).toBeNull();
+    expect(view.earlier()).toBe(false);
+  });
+
+  it("keeps the earlier items it drew as the thread grows", () => {
+    const view = new ItemsView(document);
+    view.update(users(ItemsView.TAIL + 10));
+    view.earlier();
+    view.update(users(ItemsView.TAIL + 11));
+    expect(view.hidden).toBe(0);
+    expect(view.root.querySelectorAll(".ubub")).toHaveLength(ItemsView.TAIL + 11);
+  });
+});
