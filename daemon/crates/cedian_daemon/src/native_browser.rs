@@ -23,8 +23,13 @@ use tungstenite::{Message, WebSocket, handshake::derive_accept_key, protocol::Ro
 
 use crate::daemon::{ClientId, Shared, lock};
 
-/// How long a bridge socket waits for cedia between checks for the window's messages.
+/// How long a bridge socket waits for cedia between checks for the window's messages, while
+/// either side is talking.
 const POLL: Duration = Duration::from_millis(5);
+/// The longest wait once the bridge has gone quiet: it doubles from [`POLL`] after each quiet
+/// wait, so an idle page wakes the daemon 20 times a second instead of 200, and the first message
+/// after a pause waits at most this long.
+const POLL_IDLE: Duration = Duration::from_millis(50);
 
 /// The native pages windows hold, and the bridge sockets open to them.
 #[derive(Default)]
@@ -212,16 +217,30 @@ fn pump(
     conn: u64,
     rx: &mpsc::Receiver<Option<String>>,
 ) -> anyhow::Result<()> {
+    let mut wait = POLL;
     loop {
+        let mut busy = false;
         loop {
             match rx.try_recv() {
-                Ok(Some(data)) => socket.send(Message::Text(data.into()))?,
+                Ok(Some(data)) => {
+                    busy = true;
+                    socket.send(Message::Text(data.into()))?;
+                }
                 Ok(None) | Err(mpsc::TryRecvError::Disconnected) => return Ok(()),
                 Err(mpsc::TryRecvError::Empty) => break,
             }
         }
+        let next = if busy { POLL } else { wait };
+        if next != wait {
+            socket.get_ref().set_read_timeout(Some(next))?;
+            wait = next;
+        }
         match socket.read() {
             Ok(Message::Text(text)) => {
+                if wait != POLL {
+                    socket.get_ref().set_read_timeout(Some(POLL))?;
+                    wait = POLL;
+                }
                 lock(shared).send_to(
                     window,
                     Notice::BrowserCdp {
@@ -233,7 +252,15 @@ fn pump(
             Ok(Message::Close(_)) => return Ok(()),
             Ok(_) => {}
             Err(tungstenite::Error::Io(error))
-                if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
+                if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) =>
+            {
+                // Quiet: wait longer next time, up to POLL_IDLE.
+                let longer = (wait * 2).min(POLL_IDLE);
+                if longer != wait {
+                    socket.get_ref().set_read_timeout(Some(longer))?;
+                    wait = longer;
+                }
+            }
             Err(tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed) => {
                 return Ok(());
             }
