@@ -1,0 +1,48 @@
+diff --git a/build/gulpfile.vscode.ts b/build/gulpfile.vscode.ts
+--- a/build/gulpfile.vscode.ts
++++ b/build/gulpfile.vscode.ts
+@@ -195,7 +195,7 @@ function packageTask(platform: string, arch: string, sourceFolderName: string, des
+ 			.pipe(jsonEditor((json: Record<string, unknown>) => {
+ 				json.commit = commit;
+ 				json.nlsMetadataHash = computeNLSMetadataHash(path.join(import.meta.dirname, '..', out), commit);
+-				json.date = readISODate(out);
++				json.date = process.env.CEDIAN_BUILD_DATE ?? readISODate(out);
+ 				json.checksums = checksums;
+ 				json.version = version;
+ 				json.copilotVersions = {
+diff --git a/src/vs/base/common/product.ts b/src/vs/base/common/product.ts
+--- a/src/vs/base/common/product.ts
++++ b/src/vs/base/common/product.ts
+@@ -99,6 +99,7 @@
+ export interface IProductConfiguration {
+ 	readonly version: string;
+ 	readonly date?: string;
++	readonly cedianVersion?: string;
+ 	readonly quality?: string;
+ 	readonly commit?: string;
+ 
+diff --git a/src/vs/platform/dialogs/electron-browser/dialog.ts b/src/vs/platform/dialogs/electron-browser/dialog.ts
+--- a/src/vs/platform/dialogs/electron-browser/dialog.ts
++++ b/src/vs/platform/dialogs/electron-browser/dialog.ts
+@@ -26,7 +26,7 @@
+ 	const copilotSdkVersion = formatCopilotVersion(productService.copilotVersions?.sdk);
+ 
+ 	const getDetails = (useAgo: boolean): string => {
+-		return localize({ key: 'aboutDetail', comment: ['Electron, Chromium, Node.js, V8 and Copilot are product names that need no translation'] },
++		const details = localize({ key: 'aboutDetail', comment: ['Electron, Chromium, Node.js, V8 and Copilot are product names that need no translation'] },
+ 			"Version: {0}\nCommit: {1}\nDate: {2}\nElectron: {3}\nElectronBuildId: {4}\nChromium: {5}\nNode.js: {6}\nV8: {7}\n@github/copilot: {8}\n@github/copilot-sdk: {9}\nOS: {10}",
+ 			version,
+ 			productService.commit || 'Unknown',
+@@ -40,6 +40,12 @@
+ 			copilotSdkVersion,
+ 			`${osProps.type} ${osProps.arch} ${osProps.release}${isLinuxSnap ? ' snap' : ''}`
+ 		);
++		if (!productService.cedianVersion || !productService.date) {
++			return details;
++		}
++
++		const build = `${productService.cedianVersion}+${productService.date}`;
++		return `${localize('cedianBuild', "Cedian build: {0}", build)}\n${details}`;
+ 	};
+ 
+ 	const details = getDetails(true);

@@ -16,7 +16,7 @@ fi
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$dir"
 npm ci
-npm run gulp "vscode-darwin-$arch-min"
+CEDIAN_BUILD_DATE="${CEDIAN_BUILD_DATE:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}" npm run gulp "vscode-darwin-$arch-min"
 app="$(dirname "$dir")/VSCode-darwin-$arch/Cedian.app"
 (cd "$repo/daemon" && cargo build --release --locked -p cedian_daemon --bin cedian-daemon)
 # Signed beside the bundle's copy, then renamed over it in one step: macOS kills a daemon that

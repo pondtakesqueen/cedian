@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ThreadInfo } from "../protocol/wire.js";
-import { cacheText, coldWindows, counts, isScratch, nextAfterClose, recentFrom, tabsFromCache, projectName, projectsOf, projectTabs, touched, withoutProject, withProject } from "./project-tabs.js";
+import { cacheText, counts, isScratch, nextAfterClose, tabsFromCache, projectName, projectsOf, projectTabs, withoutProject, withProject } from "./project-tabs.js";
 
 const thread = (id: string, status: ThreadInfo["status"], extra: Partial<ThreadInfo> = {}): ThreadInfo =>
   ({ id, status, archived: false, messages: [], pending: [], title: id, task: "", updated_at: "2026-11-04T00:00:00Z", ...extra }) as unknown as ThreadInfo;
@@ -70,10 +70,10 @@ describe("project tabs in the title bar", () => {
 });
 
 describe("the title bar's window title", () => {
-  it("is hidden: the tabs name the project", async () => {
+  it("leaves its space to the project tabs when they are present", async () => {
     const { readFileSync } = await import("node:fs");
     const css = readFileSync(new URL("../../vscode/contrib/cedian/browser/media/workbench.css", import.meta.url), "utf8");
-    expect(css).toMatch(/\.titlebar-center > \.window-title \{ visibility: hidden; \}/);
+    expect(css).toMatch(/\.titlebar-container:has\(> \.titlebar-left > \.cedian-project-tabs\) > \.titlebar-center \{ display: none; \}/);
   });
 });
 
@@ -96,43 +96,35 @@ describe("the tabs a loading window draws first", () => {
   });
 });
 
-describe("warm project windows", () => {
-  const win = (id: number, root?: string, dirty = false) => ({ id, root, dirty });
-
-  it("keeps the shown project first in the recent list, each once", () => {
-    expect(touched(["/a", "/b", "/c"], "/c/")).toEqual(["/c", "/a", "/b"]);
-    expect(touched([], "/a")).toEqual(["/a"]);
-    expect(touched(Array.from({ length: 25 }, (_, i) => `/p${i}`), "/x")).toHaveLength(20);
-  });
-
-  it("reads back only a list of folders", () => {
-    expect(recentFrom('["/a","/b"]')).toEqual(["/a", "/b"]);
-    expect(recentFrom('["/a",3,""]')).toEqual(["/a"]);
-    expect(recentFrom("{")).toEqual([]);
-    expect(recentFrom(undefined)).toEqual([]);
-  });
-
-  it("closes nothing while three projects or fewer have windows", () => {
-    expect(coldWindows([win(1, "/a"), win(2, "/b"), win(3, "/c")], ["/a", "/b"], "/c")).toEqual([]);
-  });
-
-  it("closes the windows of projects shown longest ago, past the three kept", () => {
-    const windows = [win(1, "/a"), win(2, "/b"), win(3, "/c"), win(4, "/d")];
-    // /d is shown now; /c and /a were before it; /b longest ago.
-    expect(coldWindows(windows, ["/c", "/a", "/b"], "/d")).toEqual([2]);
-  });
-
-  it("closes a window the recent list never saw before one it did", () => {
-    const windows = [win(1, "/a"), win(2, "/b"), win(3, "/c"), win(4, "/old")];
-    expect(coldWindows(windows, ["/a", "/b"], "/c")).toEqual([4]);
-  });
-
-  it("never closes the target's window, an empty window or one with unsaved changes", () => {
-    const windows = [win(1, "/a"), win(2, "/b", true), win(3, "/c"), win(4, "/d"), win(5)];
-    expect(coldWindows(windows, ["/d", "/c", "/a", "/b"], "/a", 1)).toEqual([4, 3]);
-  });
-
-  it("counts a project with two windows once", () => {
-    expect(coldWindows([win(1, "/a"), win(2, "/a"), win(3, "/b"), win(4, "/c")], ["/a", "/b", "/c"], "/a")).toEqual([]);
+describe("project tab invariants", () => {
+  it("normalizes and restores all small project lists without losing their order or selection", () => {
+    const values = ["/", "//", "/a", "/a/", " /b ", "/b", "", null] as const;
+    let lists: unknown[][] = [[]];
+    for (let length = 0; length <= 3; length++) {
+      for (const list of lists) {
+        // The POSIX roots in this model have at most one path component.
+        const expected = [...new Set(list.flatMap(value => {
+          const part = typeof value === "string" ? value.trim() : "";
+          return part ? ["/" + part.split("/").filter(Boolean).join("/")] : [];
+        }))];
+        const roots = projectsOf({ projects: list as string[] });
+        expect(roots).toEqual(expected);
+        expect(projectsOf({ projects: roots })).toEqual(roots);
+        const statuses = new Map(roots.map(root => [root, [thread(root, "working")]]));
+        for (const current of ["/", "/a", "/outside"]) {
+          const live = projectTabs(current, roots, statuses);
+          expect(live.filter(tab => tab.on).map(tab => tab.root)).toEqual([current]);
+          expect(tabsFromCache(cacheText(live), current)).toEqual(live);
+          for (const [index, tab] of live.entries()) {
+            const neighbor = nextAfterClose(live, tab.root);
+            expect(neighbor).toBe((live[index + 1] ?? live[index - 1])?.root);
+            const remaining = withoutProject(live.map(item => item.root), tab.root);
+            expect(remaining).not.toContain(tab.root);
+            if (neighbor !== undefined) expect(remaining).toContain(neighbor);
+          }
+        }
+      }
+      lists = lists.flatMap(list => values.map(value => [...list, value]));
+    }
   });
 });

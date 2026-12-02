@@ -17,7 +17,7 @@ import { firstTab, prListCard, type PrListTab } from "./pr-list.js";
 import { filterOf, issuesCard, issueTask, newIssuesUi, type IssuesUi } from "./issues.js";
 import { items } from "./items.js";
 import { ItemsView, setChildren } from "./render.js";
-import { dockUnder, stickToBottom } from "./stick.js";
+import { dockUnder, NEAR_BOTTOM, stickToBottom } from "./stick.js";
 import { icon, type IconName } from "./icons.js";
 import { cancel, confirmCommit, confirmPr, editDraft, idleShip, shipNotice, startCommit, startPr, type Ship } from "./ship.js";
 import { prLabel, prText } from "./pr-chip.js";
@@ -41,6 +41,8 @@ export interface SideSource {
 export interface PaneHost {
   /** The window's project folder. */
   cwd: string;
+  /** Stable identity of this desktop composer inside the project. */
+  draftSlot?: string;
   /** Project files whose path matches, for `@`. */
   files(query: string): Promise<string[]>;
   /** Image files the person picks, and videos too when `video` (cedia takes them). */
@@ -216,6 +218,10 @@ export class AgentPane {
   private itemsView: ItemsView;
   /** The thread `itemsView` holds, so another thread starts from nothing drawn. */
   private drawnThread?: string;
+  private textTailVisible = false;
+  private cancelStreamFrame?: () => void;
+  private streamAppend = "";
+  private streamRedraw = false;
   private readonly queue: HTMLElement;
   private readonly popup: HTMLElement;
   private readonly attachments: HTMLElement;
@@ -225,6 +231,8 @@ export class AgentPane {
   private readonly off: () => void;
   private readonly unstick: () => void;
   private readonly undock: () => void;
+  private draftLoadedOrEdited = false;
+  private savedDraft: Draft | null = null;
 
   constructor(private readonly doc: Document, private readonly wire: Wire<Request, Notice>, private readonly host: PaneHost) {
     this.state = openState(host.cwd);
@@ -264,6 +272,7 @@ export class AgentPane {
       void this.paste(files);
     });
     this.off = wire.onAny((n) => this.notice(n));
+    if (host.draftSlot) wire.request({ op: "load_draft", cwd: host.cwd, slot: host.draftSlot });
     wire.request({ op: "threads", cwd: host.cwd });
     wire.request({ op: "commands", cwd: host.cwd });
     this.render();
@@ -271,6 +280,8 @@ export class AgentPane {
 
   dispose(): void {
     this.off();
+    this.clearStreamPaint();
+    this.findBar.close(false);
     this.unstick();
     this.undock();
     if (this.state.thread) this.wire.request({ op: "close", thread: this.state.thread });
@@ -518,8 +529,33 @@ export class AgentPane {
   private notice(n: Notice): void {
     const before = this.state;
     this.state = reduce(this.state, n);
+    if (n.kind === "text") {
+      if (n.thread === this.state.thread && n.sub == null && n.append) {
+        const blocks = this.state.view.blocks;
+        if (n.index !== blocks.length - 1) {
+          this.streamRedraw = true;
+          this.queueStreamPaint();
+        } else if (this.textTailVisible) {
+          this.streamAppend += n.append;
+          this.queueStreamPaint();
+        }
+      }
+      this.drawn(n.thread);
+      return;
+    }
     this.ship = this.state.thread ? shipNotice(this.ship, this.state.thread, n) : this.ship;
     switch (n.kind) {
+      case "composer_draft":
+        if (n.cwd === this.host.cwd && n.slot === this.host.draftSlot && !this.draftLoadedOrEdited) {
+          this.draftLoadedOrEdited = true;
+          this.savedDraft = n.draft ?? null;
+          if (n.draft) {
+            this.input.value = n.draft.text;
+            this.images = [...n.draft.images];
+            this.renderComposer();
+          }
+        }
+        return;
       case "welcome":
         this.capabilities = "Ok" in n.cedia ? n.cedia.Ok.capabilities : [];
         break;
@@ -621,7 +657,7 @@ export class AgentPane {
     }
     this.render();
     if (n.kind === "threads") this.followRepository();
-    if (n.kind === "blocks" || n.kind === "text") this.drawn(n.thread);
+    if (n.kind === "blocks") this.drawn(n.thread);
   }
 
   /** Acks a thread's notice once the frame that shows it is painted (spec §3.9 credit). */
@@ -671,6 +707,17 @@ export class AgentPane {
 
   private get draft(): Draft {
     return { text: this.input.value, images: this.images };
+  }
+
+  private persistDraft(): void {
+    const { cwd, draftSlot } = this.host;
+    if (!draftSlot) return;
+    const { text, images } = this.asking && isEmpty(this.draft) ? this.asking : this.draft;
+    if (text === (this.savedDraft?.text ?? "") && images.length === (this.savedDraft?.images.length ?? 0)
+      && images.every((path, i) => this.savedDraft?.images[i] === path)) return;
+    this.draftLoadedOrEdited = true;
+    this.savedDraft = text || images.length ? { text, images: [...images] } : null;
+    this.wire.request({ op: "save_draft", cwd, slot: draftSlot, draft: this.savedDraft });
   }
 
   private primary(): void {
@@ -918,6 +965,7 @@ export class AgentPane {
     this.input.value = next.text;
     this.input.setSelectionRange(next.cursor, next.cursor);
     this.closePopup();
+    this.renderSend();
     this.input.focus();
   }
 
@@ -1093,17 +1141,52 @@ export class AgentPane {
     return mode;
   }
 
+  /** The model is current on arrival. The DOM and its scroll measurements update once per frame. */
+  private queueStreamPaint(): void {
+    const view = this.root.ownerDocument.defaultView ?? this.doc.defaultView;
+    if (this.cancelStreamFrame) return;
+    const paint = () => {
+      this.cancelStreamFrame = undefined;
+      if (this.streamRedraw) return this.renderLog();
+      const append = this.streamAppend;
+      this.streamAppend = "";
+      const nearBottom = this.log.scrollHeight - this.log.scrollTop - this.log.clientHeight < NEAR_BOTTOM;
+      const text = this.itemsView.appendText(append);
+      if (nearBottom) this.log.scrollTop = this.log.scrollHeight;
+      if (text) this.findBar.refreshText(text);
+    };
+    if (view) {
+      const frame = view.requestAnimationFrame(paint);
+      this.cancelStreamFrame = () => view.cancelAnimationFrame(frame);
+    } else paint();
+  }
+
+  private clearStreamPaint(): void {
+    this.cancelStreamFrame?.();
+    this.cancelStreamFrame = undefined;
+    this.streamAppend = "";
+    this.streamRedraw = false;
+  }
+
   private renderLog(): void {
+    this.clearStreamPaint();
     const d = this.doc;
-    const nearBottom = this.log.scrollHeight - this.log.scrollTop - this.log.clientHeight < 40;
+    const nearBottom = this.log.scrollHeight - this.log.scrollTop - this.log.clientHeight < NEAR_BOTTOM;
     const parts: HTMLElement[] = [];
+    this.textTailVisible = false;
+    if (this.drawnThread !== this.state.thread) {
+      this.itemsView = new ItemsView(d);
+      this.drawnThread = this.state.thread;
+    }
     if (!this.state.thread) {
       const hint = this.chat ? "Project chat: say what you want done, and the coordinator splits it up and opens a thread for each part" : "New thread: type what you want done below";
       parts.push(el(d, "div", "empty", this.state.preparing ?? hint));
     } else {
-      // A new thread starts from no drawn items; the same thread reuses what is drawn.
-      if (this.drawnThread !== this.state.thread) (this.itemsView = new ItemsView(d)), (this.drawnThread = this.state.thread);
-      parts.push(this.itemsView.update(items(visibleBlocks(withoutTriage(this.state.view.blocks as Block[]), this.viewMode))));
+      const blocks = this.state.view.blocks;
+      const visible = visibleBlocks(withoutTriage(blocks), this.viewMode);
+      const tail = blocks.at(-1);
+      this.textTailVisible = tail === visible.at(-1) && (tail?.kind === "text" || tail?.kind === "thinking");
+      parts.push(this.itemsView.update(items(visible)));
       if (!this.state.caught) parts.push(el(d, "div", "small loading", "Loading thread…"));
     }
     if (this.state.thread) {
@@ -1642,6 +1725,7 @@ export class AgentPane {
    * while it goes, else Send. Drawn again on each keystroke, so it never says Stop over a draft.
    */
   private renderSend(): void {
+    this.persistDraft();
     const d = this.doc;
     const running = isRunning(this.state);
     const stop = running && isEmpty(this.draft);

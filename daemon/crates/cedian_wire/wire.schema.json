@@ -735,6 +735,25 @@
       ],
       "description": "`Completion`\n\n<details><summary>JSON schema</summary>\n\n```json { \"anyOf\": [ { \"type\": \"object\", \"required\": [ \"at\", \"costUsd\", \"file\", \"model\", \"ms\", \"text\" ], \"properties\": { \"at\": { \"$ref\": \"#/definitions/InlineEditPosition\" }, \"costUsd\": { \"type\": \"number\" }, \"file\": { \"type\": \"string\" }, \"model\": { \"type\": \"string\" }, \"ms\": { \"type\": \"number\" }, \"text\": { \"type\": \"string\" } } }, { \"type\": \"object\", \"required\": [ \"error\" ], \"properties\": { \"error\": { \"type\": \"string\" } } } ] } ``` </details>"
     },
+    "ComposerDraft": {
+      "description": "Unsent contents of a desktop composer.",
+      "properties": {
+        "images": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "images",
+        "text"
+      ],
+      "type": "object"
+    },
     "Decision": {
       "description": "What the person decided about a hunk.",
       "oneOf": [
@@ -2554,6 +2573,39 @@
     "Notice": {
       "description": "From the daemon to the window.",
       "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "cwd": {
+              "type": "string"
+            },
+            "draft": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/ComposerDraft"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "kind": {
+              "enum": [
+                "composer_draft"
+              ],
+              "type": "string"
+            },
+            "slot": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "cwd",
+            "kind",
+            "slot"
+          ],
+          "type": "object"
+        },
         {
           "additionalProperties": false,
           "description": "The first notice on every connection.",
@@ -4611,6 +4663,62 @@
       "oneOf": [
         {
           "additionalProperties": false,
+          "properties": {
+            "cwd": {
+              "type": "string"
+            },
+            "op": {
+              "enum": [
+                "load_draft"
+              ],
+              "type": "string"
+            },
+            "slot": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "cwd",
+            "op",
+            "slot"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "cwd": {
+              "type": "string"
+            },
+            "draft": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/ComposerDraft"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "op": {
+              "enum": [
+                "save_draft"
+              ],
+              "type": "string"
+            },
+            "slot": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "cwd",
+            "op",
+            "slot"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "The project's threads, answered with `Notice::Threads`, and again whenever one changes.",
           "properties": {
             "cwd": {
@@ -6202,6 +6310,31 @@
             "key",
             "op",
             "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Changes fields of one project's desktop layout. Null fields are removed.",
+          "properties": {
+            "changes": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "cwd": {
+              "type": "string"
+            },
+            "op": {
+              "enum": [
+                "patch_project_layout"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "changes",
+            "cwd",
+            "op"
           ],
           "type": "object"
         }

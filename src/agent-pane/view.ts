@@ -6,7 +6,7 @@ import type { Block } from "./block.js";
 export interface BlocksNotice {
   kind: "blocks";
   thread: string;
-  sub?: string;
+  sub?: string | null;
   from: number;
   blocks: Block[];
   context?: number;
@@ -17,7 +17,7 @@ export interface BlocksNotice {
 export interface TextNotice {
   kind: "text";
   thread: string;
-  sub?: string;
+  sub?: string | null;
   index: number;
   append: string;
 }
@@ -39,7 +39,7 @@ export function emptyView(thread: string): ThreadView {
 export function applyBlocks(view: ThreadView, notice: BlocksNotice): ThreadView {
   if (notice.thread !== view.thread) return view;
   const splice = (old: Block[]) => [...old.slice(0, notice.from), ...notice.blocks];
-  if (notice.sub !== undefined) {
+  if (notice.sub != null) {
     const subthreads = new Map(view.subthreads);
     subthreads.set(notice.sub, splice(subthreads.get(notice.sub) ?? []));
     return { ...view, subthreads };
@@ -49,7 +49,7 @@ export function applyBlocks(view: ThreadView, notice: BlocksNotice): ThreadView 
 
 /** The streaming block `index` grows by `append`; nothing else changes. */
 export function applyText(view: ThreadView, notice: TextNotice): ThreadView {
-  if (notice.thread !== view.thread) return view;
+  if (notice.thread !== view.thread || !notice.append) return view;
   const grow = (old: Block[]) => {
     const block = old[notice.index];
     if (!block || (block.kind !== "text" && block.kind !== "thinking")) return old;
@@ -57,10 +57,15 @@ export function applyText(view: ThreadView, notice: TextNotice): ThreadView {
     next[notice.index] = { ...block, text: block.text + notice.append };
     return next;
   };
-  if (notice.sub !== undefined) {
+  if (notice.sub != null) {
+    const previous = view.subthreads.get(notice.sub);
+    if (!previous) return view;
+    const next = grow(previous);
+    if (next === previous) return view;
     const subthreads = new Map(view.subthreads);
-    subthreads.set(notice.sub, grow(subthreads.get(notice.sub) ?? []));
+    subthreads.set(notice.sub, next);
     return { ...view, subthreads };
   }
-  return { ...view, blocks: grow(view.blocks) };
+  const blocks = grow(view.blocks);
+  return blocks === view.blocks ? view : { ...view, blocks };
 }

@@ -2,6 +2,8 @@
 // (the workbench's, or a test's). Text always goes in as text, never as HTML.
 import type { Item, ToolRow } from "./items.js";
 
+const HISTORY_BATCH_SIZE = 64;
+
 export function renderItems(doc: Document, items: Item[]): HTMLElement {
   return new ItemsView(doc).update(items);
 }
@@ -14,7 +16,8 @@ export function renderItems(doc: Document, items: Item[]): HTMLElement {
 export class ItemsView {
   readonly root: HTMLElement;
   private readonly col: HTMLElement;
-  private drawn: { key: string; node: HTMLElement }[] = [];
+  private readonly history: HTMLElement[] = [];
+  private drawn: { key?: string; node: HTMLElement }[] = [];
 
   constructor(private readonly doc: Document) {
     this.col = el(doc, "div", "col");
@@ -28,9 +31,32 @@ export class ItemsView {
       const old = this.drawn[i];
       return old && old.key === key ? old : { key, node: labelled(renderItem(this.doc, item), item) };
     });
-    setChildren(this.col, next.map((d) => d.node));
+    // Keep the changing tail outside the history so layout can reuse the completed batches.
+    const tail = next.at(-1);
+    const historyCount = tail ? next.length - 1 : 0;
+    const batchCount = Math.ceil(historyCount / HISTORY_BATCH_SIZE);
+    for (let i = 0; i < batchCount; i++) {
+      const start = i * HISTORY_BATCH_SIZE;
+      const end = Math.min(start + HISTORY_BATCH_SIZE, historyCount);
+      const batch = this.history[i] ??= el(this.doc, "div", "history-batch");
+      setChildren(batch, next.slice(start, end).map((item) => item.node));
+    }
+    this.history.length = batchCount;
+    setChildren(this.col, tail ? [...this.history, tail.node] : []);
     this.drawn = next;
     return this.root;
+  }
+
+  /** Appends to the last rendered answer or thinking block and invalidates its snapshot key. */
+  appendText(append: string): Text | undefined {
+    const drawn = this.drawn.at(-1);
+    if (!drawn) return;
+    const body = drawn.node.classList.contains("ans") ? drawn.node : drawn.node.querySelector(".thinkbody");
+    if (!body) return;
+    const text = (body.firstChild as Text | null) ?? body.appendChild(this.doc.createTextNode(""));
+    text.appendData(append);
+    drawn.key = undefined;
+    return text;
   }
 }
 

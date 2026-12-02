@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { isBlock, type Block } from "./block";
 import { items, shownText } from "./items";
-import { duration, itemLabel, renderItems, verdictLine } from "./render";
+import { duration, itemLabel, ItemsView, renderItems, verdictLine } from "./render";
 import { applyBlocks, applyText, emptyView } from "./view";
 
 // node:path, not URL: happy-dom puts its own URL in the test's globals.
@@ -25,7 +25,7 @@ function load(name: string): Record<string, Block[]> {
 /** The rendered pane as lines of text, one per drawn element that holds text. */
 function outline(root: HTMLElement): string {
   const lines: string[] = [];
-  for (const node of root.querySelectorAll(".col > *")) {
+  for (const node of root.querySelectorAll('.col [role="group"]')) {
     const leaves = [node, ...node.querySelectorAll("*")].filter((e) => e.children.length === 0);
     const texts = leaves.map((e) => (e.textContent ?? "").replace(/\s+/g, " ").trim()).filter(Boolean);
     lines.push(`[${node.className}] ${texts.join(" | ")}`);
@@ -34,6 +34,23 @@ function outline(root: HTMLElement): string {
 }
 
 describe("agent pane", () => {
+  it("groups earlier blocks independently from the streaming tail and reuses them on updates", () => {
+    const view = new ItemsView(document);
+    const history = Array.from({ length: 130 }, (_, i) => ({ k: "answer" as const, text: `Earlier ${i}`, streaming: false }));
+    const live = { k: "answer" as const, text: "Live", streaming: true };
+    const root = view.update([...history, live]);
+    const leading = root.querySelector(".history-batch");
+    expect(leading?.children).toHaveLength(64);
+    expect(root.querySelectorAll(".col > .history-batch")).toHaveLength(3);
+    expect(root.querySelector(".col > .streaming")?.textContent).toBe("Live");
+    view.appendText(" more");
+    expect(root.querySelector(".col > .streaming")?.textContent).toBe("Live more");
+    view.update([...history, { ...live, text: "Next" }]);
+    expect(root.querySelector(".history-batch")).toBe(leading);
+    expect(leading?.firstElementChild?.textContent).toBe("Earlier 0");
+    expect(root.querySelector(".col > .streaming")?.textContent).toBe("Next");
+  });
+
   it("has cedia's fixtures", () => {
     expect(fixtures).toEqual(["ask", "denied-call", "edit-and-check", "handoff", "subthread"]);
   });
@@ -80,6 +97,31 @@ describe("agent pane", () => {
     view = applyText(view, { kind: "text", thread: "t-9", index: 1, append: "x" });
     expect(view.blocks.map((b) => (b as { text: string }).text)).toEqual(["hmm", "on it"]);
     expect(view.subthreads.get("t-2")).toEqual([{ kind: "text", text: "ab", streaming: true }]);
+  });
+
+  it("folds all pairs of short stream chunks without changing other writers or earlier snapshots", () => {
+    const answer: Block = { kind: "text", text: "start", streaming: true };
+    const view = applyBlocks(emptyView("t"), { kind: "blocks", thread: "t", from: 0, blocks: [answer], run_cost: 0 });
+    const start = applyBlocks(view, { kind: "blocks", thread: "t", sub: "child", from: 0, blocks: [answer], run_cost: 0 });
+    for (const sub of [undefined, "child"]) {
+      for (const a of ["", "x", "\n", "🙂"]) {
+        for (const b of ["", "x", "\n", "🙂"]) {
+          const append = (base: typeof start, text: string) => applyText(base, { kind: "text", thread: "t", sub, index: 0, append: text });
+          const first = append(start, a);
+          const second = append(first, b);
+          const block = (value: typeof start) => (sub ? value.subthreads.get(sub) : value.blocks)?.[0];
+          expect(block(first)).toEqual({ ...answer, text: answer.text + a });
+          expect(block(second)).toEqual({ ...answer, text: answer.text + a + b });
+          expect(block(start)).toBe(answer);
+          expect(sub ? second.blocks : second.subthreads).toBe(sub ? start.blocks : start.subthreads);
+        }
+      }
+    }
+    for (const sub of [undefined, "child", "missing"]) {
+      for (const index of [-1, 1, 5]) {
+        expect(applyText(start, { kind: "text", thread: "t", sub, index, append: "bad" })).toBe(start);
+      }
+    }
   });
 
   it("marks a checked success verified and a denial failed", () => {

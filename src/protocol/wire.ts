@@ -8,6 +8,12 @@
  */
 export type Notice =
   | {
+      cwd: string;
+      draft?: ComposerDraft | null;
+      kind: "composer_draft";
+      slot: string;
+    }
+  | {
       /**
        * The daemon's own build; none from a daemon older than this field.
        */
@@ -961,6 +967,17 @@ export type ResultOf_IssueViewOr_String =
 export type Request =
   | {
       cwd: string;
+      op: "load_draft";
+      slot: string;
+    }
+  | {
+      cwd: string;
+      draft?: ComposerDraft | null;
+      op: "save_draft";
+      slot: string;
+    }
+  | {
+      cwd: string;
       op: "threads";
     }
   | {
@@ -1317,6 +1334,13 @@ export type Request =
       key: string;
       op: "set_desktop";
       value: unknown;
+    }
+  | {
+      changes: {
+        [k: string]: unknown | undefined;
+      };
+      cwd: string;
+      op: "patch_project_layout";
     };
 /**
  * What the person decided about a hunk.
@@ -1462,6 +1486,16 @@ export type ThreadState = "queued" | "working" | "done" | "failed" | "stopped" |
 export interface WireRoots {
   Notice?: Notice;
   Request?: Request;
+}
+/**
+ * Unsent contents of a desktop composer.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "ComposerDraft".
+ */
+export interface ComposerDraft {
+  images: string[];
+  text: string;
 }
 /**
  * Which build of the daemon answers: its binary, and that file's modification time when the daemon started. A window compares it with the daemon beside its own binary, so a window from a new app does not drive a daemon left running from an old one (or from a build replaced in place since).

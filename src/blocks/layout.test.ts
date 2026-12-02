@@ -25,6 +25,19 @@ describe("floating blocks in desktop.layout (spec §5.5)", () => {
     const stashed = { ...browser, stash: "right" as const };
     expect(floatingIn({ layout: withFloating({}, "/r/main", [stashed]) }, "/r/main")).toEqual([stashed]);
   });
+  test("keeps separate browser addresses and treats navigation as a change", () => {
+    const one = { ...browser, url: "http://127.0.0.1:3000/one?tab=preview#top" };
+    const two = { ...browser, url: "https://example.com/two", corner: "tl" as const };
+    const layout = withFloating({ layout: withFloating({}, "/r/main", [one]) }, "/r/else", [two]);
+    expect(floatingIn({ layout }, "/r/main")).toEqual([one]);
+    expect(floatingIn({ layout }, "/r/else")).toEqual([two]);
+    expect(sameFloating([one], [{ ...one, url: two.url }])).toBe(false);
+  });
+  test("omits addresses that cannot be reopened while preserving the position and size", () => {
+    for (const url of ["about:blank", "file:///tmp/private", "https://user:password@example.com", "javascript:alert(1)"]) {
+      expect(floatingIn({ layout: withFloating({}, "/r/main", [{ ...browser, url }]) }, "/r/main")).toEqual([browser]);
+    }
+  });
   test("which one a block shows is kept", () => {
     const agent = { kind: "agent", id: "t-42", corner: "tl" as const, width: 380, height: 520 };
     expect(floatingIn({ layout: withFloating({}, "/r/main", [browser, agent]) }, "/r/main")).toEqual([browser, agent]);

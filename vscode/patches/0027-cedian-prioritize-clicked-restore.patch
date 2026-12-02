@@ -1,0 +1,42 @@
+diff --git a/src/vs/platform/windows/electron-main/windows.ts b/src/vs/platform/windows/electron-main/windows.ts
+--- a/src/vs/platform/windows/electron-main/windows.ts
++++ b/src/vs/platform/windows/electron-main/windows.ts
+@@ -31,6 +31,7 @@
+ 	readonly onDidOpenWindow: Event<ICodeWindow>;
+ 	readonly onDidSignalReadyWindow: Event<ICodeWindow>;
+ 	notifyProjectRestored(windowId: number, revealed: boolean): void;
++	prioritizeProjectRestore(window: ICodeWindow): void;
+ 	readonly onDidMaximizeWindow: Event<ICodeWindow>;
+ 	readonly onDidUnmaximizeWindow: Event<ICodeWindow>;
+ 	readonly onDidChangeFullScreen: Event<{ window: ICodeWindow; fullscreen: boolean }>;
+diff --git a/src/vs/platform/windows/electron-main/windowsMainService.ts b/src/vs/platform/windows/electron-main/windowsMainService.ts
+--- a/src/vs/platform/windows/electron-main/windowsMainService.ts
++++ b/src/vs/platform/windows/electron-main/windowsMainService.ts
+@@ -211,6 +211,14 @@
+ 		}
+ 	}
+ 
++	prioritizeProjectRestore(window: ICodeWindow): void {
++		if (this.projectRestores.length && (this.restoringProject === window || this.projectRestores.includes(window))) {
++			this.restoringProject = window;
++			this.waitingForProjectReveal = true;
++			this.projectRestoreScheduler.schedule();
++		}
++	}
++
+ 	notifyProjectRestored(windowId: number, revealed: boolean): void {
+ 		if (this.restoringProject?.id === windowId && (!this.waitingForProjectReveal || revealed)) {
+ 			// Give the foreground a chance to process input before starting background work.
+diff --git a/src/vs/platform/native/electron-main/nativeHostMainService.ts b/src/vs/platform/native/electron-main/nativeHostMainService.ts
+--- a/src/vs/platform/native/electron-main/nativeHostMainService.ts
++++ b/src/vs/platform/native/electron-main/nativeHostMainService.ts
+@@ -1201,6 +1201,9 @@
+ 			const existing = this.projectTabWindow(folder);
+ 			if (existing?.win) {
+ 				const opening = !existing.isReady;
++				if (opening) {
++					this.windowsMainService.prioritizeProjectRestore(existing);
++				}
+ 				await this.showProjectWindow(existing, source, opening, scrollLeft);
+ 				this.reportProjectHandoff(existing, clickedAt, opening ? 'cold' : 'warm');
+ 				return;

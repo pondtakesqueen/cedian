@@ -36,6 +36,13 @@ The fork is not checked in. `vscode/` holds what Cedian changes, and
   'sidebar'`, a clear background) and keeps a theme change from painting
   that background over; the workbench clears its frame over it
   (`cedian/electron-browser/vibrancy.ts`, `workbench.css`).
+  `0021` adds the project-switch and close APIs, including VS Code shutdown
+  vetoes. `0022` manages visibility explicitly on macOS, including startup
+  restore, so inactive local project workbenches stay live off screen.
+  `0023` sends the click timestamp to the selected renderer to measure
+  workbench readiness. `0024` adds the warm handoff path. `0026` keeps
+  close confirmations on the visible project. `0027` puts local project
+  workbenches and their Browser blocks in separate views of one macOS window.
 - `vscode/product.json`: keys merged over VS Code's (`null` removes one):
   the Cedian names, bundle id `dev.cedian.app`, URL protocol `cedian`, Open
   VSX as the gallery, no voice or agents telemetry endpoints.

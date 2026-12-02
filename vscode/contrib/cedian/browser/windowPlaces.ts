@@ -40,6 +40,17 @@ const CENTER_KEY = 'cedian.center';
 export class CedianWindowPlaces extends Disposable implements IWorkbenchContribution {
 	static readonly ID = 'workbench.contrib.cedian.places';
 
+	static hasRestoredLayout(storage: IStorageService): boolean {
+		return storage.getBoolean(CENTER_KEY, StorageScope.WORKSPACE, false)
+			&& storage.getNumber(PLACES_KEY, StorageScope.PROFILE, 0) >= PLACES_VERSION;
+	}
+
+	static hideActivityBar(layout: IWorkbenchLayoutService): void {
+		if (layout.isVisible(Parts.ACTIVITYBAR_PART)) {
+			layout.setPartHidden(true, Parts.ACTIVITYBAR_PART);
+		}
+	}
+
 	constructor(
 		@IViewDescriptorService views: IViewDescriptorService,
 		@IViewsService viewsService: IViewsService,
@@ -53,11 +64,7 @@ export class CedianWindowPlaces extends Disposable implements IWorkbenchContribu
 		// No activity bar, as in the prototype, while it stays at its default place so the right
 		// panel's tabs are named in its title row (src/settings/desktop.ts). Hidden at each start
 		// (VS Code keeps it as runtime state) and again when its place changes, which shows it.
-		const hideActivityBar = () => {
-			if (layout.isVisible(Parts.ACTIVITYBAR_PART)) {
-				layout.setPartHidden(true, Parts.ACTIVITYBAR_PART);
-			}
-		};
+		const hideActivityBar = () => CedianWindowPlaces.hideActivityBar(layout);
 		hideActivityBar();
 		this._register(configuration.onDidChangeConfiguration(e => {
 			if (e.affectsConfiguration('workbench.activityBar.location')) {

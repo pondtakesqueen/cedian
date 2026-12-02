@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import { CURTAIN, curtainDown, LIFTING, lift, lower } from "./curtain.js";
+import { CURTAIN, curtainDown, LIFTING, PRIMARY_REVEALED, lift, lower, revealPrimary } from "./curtain.js";
 import { moving } from "./motion.js";
 
 describe("curtain", () => {
@@ -13,6 +13,22 @@ describe("curtain", () => {
     expect(moving(wb)).toBe(false);
     lift(wb, false);
     expect(moving(wb)).toBe(true);
+  });
+
+  it("reveals the primary area once and covers it again on shutdown", () => {
+    const wb = document.createElement("div");
+    const runs: (() => void)[] = [];
+    expect(revealPrimary(wb)).toBe(false);
+    lower(wb);
+    expect(revealPrimary(wb)).toBe(true);
+    expect(revealPrimary(wb)).toBe(false);
+    expect(curtainDown(wb)).toBe(true);
+    expect(lift(wb, true, (run) => runs.push(run))).toBe(true);
+    expect(wb.classList.contains(PRIMARY_REVEALED)).toBe(true);
+    lower(wb);
+    expect(wb.classList.contains(PRIMARY_REVEALED)).toBe(false);
+    runs.forEach((run) => run());
+    expect(curtainDown(wb)).toBe(true);
   });
 
   it("lifts once, fading only when asked, and the fade clears itself", () => {

@@ -135,7 +135,9 @@ fn client(
     let out = recorder.clone();
     std::thread::spawn(move || {
         for notice in rx {
-            if let Some(recorder) = &out {
+            if let Some(recorder) = &out
+                && !matches!(notice, Notice::ComposerDraft { .. })
+            {
                 recorder.notice(id, &notice);
             }
             if let Err(error) = write_message(&mut writer, &notice) {
@@ -148,7 +150,12 @@ fn client(
     let result = loop {
         match read_message::<Request>(&mut reader) {
             Ok(Some(request)) => {
-                if let Some(recorder) = &recorder {
+                if let Some(recorder) = &recorder
+                    && !matches!(
+                        request,
+                        Request::LoadDraft { .. } | Request::SaveDraft { .. }
+                    )
+                {
                     recorder.request(id, &request);
                 }
                 Daemon::handle(shared, id, request)

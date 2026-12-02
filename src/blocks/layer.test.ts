@@ -312,7 +312,7 @@ describe("the block layer (spec §3.3, §4.4)", () => {
     expect(block.sizes.at(-1)).toEqual([600 - 2 * GAP, 400 - 2 * GAP - HEAD]);
     expect(translate(pipOf(layer))).toBe(`translate(${GAP}px, ${GAP}px)`);
   });
-  test("resized by the free edge, the resting corner stays and the size is kept", () => {
+  test("corner moves coalesce in one frame, hold their corner and save the final size", async () => {
     const { layer, changes } = setup();
     const block = new FakeBlock();
     layer.float(block);
@@ -320,7 +320,12 @@ describe("the block layer (spec §3.3, §4.4)", () => {
     // Bottom right: the grips are on the left and top edges.
     const grip = node.querySelector<HTMLElement>(".pip-grip.g-xy")!;
     pointer(grip, "pointerdown", 748, 488);
+    const draws = block.sizes.length;
+    pointer(grip, "pointermove", 690, 465);
     pointer(grip, "pointermove", 648, 438);
+    expect(block.sizes).toHaveLength(draws);
+    await new Promise(resolve => window.requestAnimationFrame(resolve));
+    expect(block.sizes).toHaveLength(draws + 1);
     expect(block.sizes.at(-1)).toEqual([540, 350 - HEAD]);
     pointer(grip, "pointerup", 648, 438);
     expect(changes.at(-1)![0]).toMatchObject({ corner: "br", width: 540, height: 350 });

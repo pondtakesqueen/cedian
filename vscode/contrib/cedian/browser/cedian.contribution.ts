@@ -44,7 +44,7 @@ import { CedianDropTarget } from './dropTarget.js';
 import { CedianBlockStretch } from './blockStretch.js';
 import { CedianBlockTitle } from './blockTitle.js';
 import { CedianProjectTabs } from './projectTabs.js';
-import { CedianCurtain, CedianCurtainUp } from './curtain.js';
+import { CedianCurtain } from './curtain.js';
 import { CedianLaunchTiming } from './launchTiming.js';
 import { TOOL_PICKS } from './blocks/places.js';
 import { CheckForUpdatesAction } from './checkForUpdates.js';
@@ -197,7 +197,7 @@ registerWorkbenchContribution2(CedianBlockMove.ID, CedianBlockMove, WorkbenchPha
 registerWorkbenchContribution2(CedianTabMove.ID, CedianTabMove, WorkbenchPhase.AfterRestored);
 registerWorkbenchContribution2(CedianToolStrip.ID, CedianToolStrip, WorkbenchPhase.AfterRestored);
 registerWorkbenchContribution2(CedianDropTarget.ID, CedianDropTarget, WorkbenchPhase.AfterRestored);
-// The curtain and the project tabs from the first frame: a tab switch loads the window again.
+// The curtain and project tabs appear on a workbench's first frame.
 registerWorkbenchContribution2(CedianCurtain.ID, CedianCurtain, WorkbenchPhase.BlockRestore);
 registerWorkbenchContribution2(CedianProjectTabs.ID, CedianProjectTabs, WorkbenchPhase.BlockRestore);
 // From the first frame too: it marks where the launch's time goes and logs one line (launchTiming.ts).
@@ -655,6 +655,3 @@ registerWorkbenchContribution2(CedianSettingsRedirect.ID, CedianSettingsRedirect
 registerWorkbenchContribution2(CedianTabCompletion.ID, CedianTabCompletion, WorkbenchPhase.AfterRestored);
 registerWorkbenchContribution2(CedianWelcomeCheck.ID, CedianWelcomeCheck, WorkbenchPhase.AfterRestored);
 registerWorkbenchContribution2(CedianNativeBrowser.ID, CedianNativeBrowser, WorkbenchPhase.AfterRestored);
-
-// Last of the restored phase: the window is laid out by now (curtain.ts).
-registerWorkbenchContribution2(CedianCurtainUp.ID, CedianCurtainUp, WorkbenchPhase.AfterRestored);

@@ -1,0 +1,131 @@
+diff --git a/src/vs/platform/windows/electron-main/cedianProjectWindow.ts b/src/vs/platform/windows/electron-main/cedianProjectWindow.ts
+--- a/src/vs/platform/windows/electron-main/cedianProjectWindow.ts
++++ b/src/vs/platform/windows/electron-main/cedianProjectWindow.ts
+@@ -44,6 +44,10 @@
+ 
+ export function isHostedProjectWindow(window: BrowserWindow): boolean {
+ 	return byWindow.has(window);
++}
++
++export function isClosingProjectHost(window: BrowserWindow): boolean {
++	return byWindow.get(window)?.closing === true;
+ }
+ 
+ export function getNativeProjectWindow(window: BrowserWindow): BrowserWindow {
+diff --git a/src/vs/platform/windows/electron-main/windowImpl.ts b/src/vs/platform/windows/electron-main/windowImpl.ts
+--- a/src/vs/platform/windows/electron-main/windowImpl.ts
++++ b/src/vs/platform/windows/electron-main/windowImpl.ts
+@@ -892,10 +892,12 @@
+ 			if (!project.win) {
+ 				continue;
+ 			}
+-			if (project.isReady) {
+-				project.focus();
+-			}
+-			if (!await this.lifecycleMainService.close(project)) {
++			// Keep the selected workbench visible. A custom dialog can reveal its owner if it needs input.
++			if (!await this.lifecycleMainService.close(project, async () => {
++				if (project !== active && project.win?.isVisible()) {
++					active?.focus();
++				}
++			})) {
+ 				active?.focus();
+ 				return;
+ 			}
+diff --git a/src/vs/platform/native/common/native.ts b/src/vs/platform/native/common/native.ts
+--- a/src/vs/platform/native/common/native.ts
++++ b/src/vs/platform/native/common/native.ts
+@@ -417,6 +417,7 @@
+ 	closeWindow(options?: INativeHostOptions): Promise<void>;
+ 	showProjectTab(root: string, clickedAt: number, scrollLeft?: number): Promise<void>;
+ 	notifyProjectRestored(revealed: boolean): Promise<void>;
++	revealProjectDialog(): Promise<void>;
+ 	confirmProjectTabScroll(id: number): Promise<void>;
+ 	closeProjectTab(root: string, nextRoot?: string): Promise<boolean>;
+ 	quit(): Promise<void>;
+diff --git a/src/vs/platform/native/electron-main/nativeHostMainService.ts b/src/vs/platform/native/electron-main/nativeHostMainService.ts
+--- a/src/vs/platform/native/electron-main/nativeHostMainService.ts
++++ b/src/vs/platform/native/electron-main/nativeHostMainService.ts
+@@ -37,7 +37,7 @@
+ import { IThemeMainService } from '../../theme/electron-main/themeMainService.js';
+ import { defaultWindowState, ICodeWindow, LoadReason } from '../../window/electron-main/window.js';
+ import { IColorScheme, IOpenedAuxiliaryWindow, IOpenedMainWindow, IOpenEmptyWindowOptions, IOpenWindowOptions, IPoint, IRectangle, IWindowOpenable } from '../../window/common/window.js';
+-import { getNativeProjectWindow, isHostedProjectWindow, startProjectNavigation } from '../../windows/electron-main/cedianProjectWindow.js';
++import { getNativeProjectWindow, isClosingProjectHost, isHostedProjectWindow, startProjectNavigation } from '../../windows/electron-main/cedianProjectWindow.js';
+ import { defaultBrowserWindowOptions, IWindowsMainService, OpenContext } from '../../windows/electron-main/windows.js';
+ import { isSingleFolderWorkspaceIdentifier, isWorkspaceIdentifier, toWorkspaceIdentifier } from '../../workspace/common/workspace.js';
+ import { IWorkspacesManagementMainService } from '../../workspaces/electron-main/workspacesManagementMainService.js';
+@@ -1182,6 +1182,13 @@
+ 
+ 			// Proceed normally to reload the window
+ 			return this.lifecycleMainService.reload(window, options?.disableExtensions !== undefined ? { _: [], 'disable-extensions': options.disableExtensions } : undefined);
++		}
++	}
++
++	async revealProjectDialog(windowId: number | undefined): Promise<void> {
++		const window = this.codeWindowById(windowId);
++		if (window?.win && !window.win.isVisible() && isClosingProjectHost(window.win)) {
++			window.focus();
+ 		}
+ 	}
+ 
+diff --git a/src/vs/workbench/test/electron-browser/workbenchTestServices.ts b/src/vs/workbench/test/electron-browser/workbenchTestServices.ts
+--- a/src/vs/workbench/test/electron-browser/workbenchTestServices.ts
++++ b/src/vs/workbench/test/electron-browser/workbenchTestServices.ts
+@@ -170,6 +170,7 @@
+ 	async uninstallShellCommand(): Promise<void> { }
+ 	async notifyReady(): Promise<void> { }
+ 	async notifyProjectRestored(): Promise<void> { }
++	async revealProjectDialog(): Promise<void> { }
+ 	async relaunch(options?: { addArgs?: string[] | undefined; removeArgs?: string[] | undefined } | undefined): Promise<void> { }
+ 	async reload(): Promise<void> { }
+ 	async closeWindow(): Promise<void> { }
+diff --git a/src/vs/workbench/electron-browser/parts/dialogs/dialog.contribution.ts b/src/vs/workbench/electron-browser/parts/dialogs/dialog.contribution.ts
+--- a/src/vs/workbench/electron-browser/parts/dialogs/dialog.contribution.ts
++++ b/src/vs/workbench/electron-browser/parts/dialogs/dialog.contribution.ts
+@@ -67,21 +67,21 @@
+ 				if (this.currentDialog.args.confirmArgs) {
+ 					const args = this.currentDialog.args.confirmArgs;
+ 					result = (this.useCustomDialog || args?.confirmation.custom) ?
+-						await this.browserImpl.value.confirm(args.confirmation) :
++						await this.showCustomDialog(handler => handler.confirm(args.confirmation)) :
+ 						await this.nativeImpl.value.confirm(args.confirmation);
+ 				}
+ 
+ 				// Input (custom only)
+ 				else if (this.currentDialog.args.inputArgs) {
+ 					const args = this.currentDialog.args.inputArgs;
+-					result = await this.browserImpl.value.input(args.input);
++					result = await this.showCustomDialog(handler => handler.input(args.input));
+ 				}
+ 
+ 				// Prompt
+ 				else if (this.currentDialog.args.promptArgs) {
+ 					const args = this.currentDialog.args.promptArgs;
+ 					result = (this.useCustomDialog || args?.prompt.custom) ?
+-						await this.browserImpl.value.prompt(args.prompt) :
++						await this.showCustomDialog(handler => handler.prompt(args.prompt)) :
+ 						await this.nativeImpl.value.prompt(args.prompt);
+ 				}
+ 
+@@ -90,7 +90,7 @@
+ 					const aboutDialogDetails = createNativeAboutDialogDetails(this.productService, await this.nativeHostService.getOSProperties());
+ 
+ 					if (this.useCustomDialog) {
+-						await this.browserImpl.value.about(aboutDialogDetails.title, aboutDialogDetails.details, aboutDialogDetails.detailsToCopy);
++						await this.showCustomDialog(handler => handler.about(aboutDialogDetails.title, aboutDialogDetails.details, aboutDialogDetails.detailsToCopy));
+ 					} else {
+ 						await this.nativeImpl.value.about(aboutDialogDetails.title, aboutDialogDetails.details, aboutDialogDetails.detailsToCopy);
+ 					}
+@@ -102,6 +102,11 @@
+ 			this.currentDialog.close(result);
+ 			this.currentDialog = undefined;
+ 		}
++	}
++
++	private async showCustomDialog<T>(show: (handler: IDialogHandler) => Promise<T>): Promise<T> {
++		await this.nativeHostService.revealProjectDialog();
++		return show(this.browserImpl.value);
+ 	}
+ 
+ 	private get useCustomDialog(): boolean {

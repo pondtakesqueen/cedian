@@ -17,7 +17,8 @@ describe("Warm & Lime", () => {
       for (const rule of syntaxRules(a)) expect(rule.settings.foreground).toMatch(/^#/);
     }
     expect(workbenchColors("dark").focusBorder).toBe(TOKENS.dark.accent);
-    expect(workbenchColors("light")["editor.background"]).toBe(TOKENS.light.code);
+    expect(workbenchColors("light")["editor.background"]).toBe("#FFFFFF");
+    expect(workbenchColors("light")["sideBar.background"]).toBe("#F7F7F7");
     expect(workbenchColors("dark")["tab.activeBorderTop"]).toBe("#00000000");
     expect(workbenchColors("dark")["editor.selectionBackground"]).toBe("#6FB0FF47");
   });
@@ -36,7 +37,7 @@ describe("Warm & Lime", () => {
     expect(Object.keys(vars)).toHaveLength(Object.keys(TOKENS.dark).length);
     expect(vars["--cedian-accent"]).toBe("#C6F432");
     expect(vars["--cedian-text-muted"]).toBe("#ADA99F");
-    expect(cssText("light", ".x")).toContain(".x {\n  --cedian-frame: #EAEAE6;");
+    expect(cssText("light", ".x")).toContain(".x {\n  --cedian-frame: #F7F7F7;");
   });
 
   it("follows desktop.theme, else the system", () => {

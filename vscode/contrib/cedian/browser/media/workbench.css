@@ -218,11 +218,10 @@
    (blockStretch.ts), over the blocks that took its room, never in the pointer's way. */
 .monaco-workbench > .cedian-block-leaving { position: fixed; z-index: 30; pointer-events: none; animation: none; }
 
-/* A press on a button of the window's frame (the tool strip, the project tabs, + Tool, a floating
+/* A press on a button of the window's frame (the tool strip, + Tool, a floating
    block's and a block header's buttons) dips it a little and lets it go (src/blocks/motion.ts: the
    only scale anywhere, the length of a tap); none with reduced motion. */
 .monaco-workbench.monaco-enable-motion .cedian-tool-strip-item,
-.monaco-workbench.monaco-enable-motion .cedian-project-tab,
 .monaco-workbench.monaco-enable-motion .part.titlebar .action-item.menu-entry > .action-label,
 .monaco-workbench.monaco-enable-motion .cedian-pip .ibtn,
 .monaco-workbench.monaco-enable-motion .part > .composite.title .action-label,
@@ -230,7 +229,6 @@
 	transition: transform var(--cedian-motion-press, 90ms) var(--cedian-ease-open, ease-out);
 }
 .monaco-workbench.monaco-enable-motion .cedian-tool-strip-item:active,
-.monaco-workbench.monaco-enable-motion .cedian-project-tab:active,
 .monaco-workbench.monaco-enable-motion .part.titlebar .action-item.menu-entry > .action-label:active,
 .monaco-workbench.monaco-enable-motion .cedian-pip .ibtn:active,
 .monaco-workbench.monaco-enable-motion .part > .composite.title .action-label:active,
@@ -329,33 +327,42 @@
 /* The project tabs (projectTabs.ts) at the start of the title bar's left side, as the prototype's
    .ptab row: quiet until hovered, this window's project filled. What needs the person is a badge in
    the accent colour, what is at work a dot and a count in the working colour. */
-/* No window title in the title bar: the project tabs already name this window's project, and the
-   prototype's title bar has none. window.title (desktop.ts) still names the window for the Dock,
-   Mission Control and the Window menu. */
-.monaco-workbench .part.titlebar > .titlebar-container > .titlebar-center > .window-title { visibility: hidden; }
+/* Project tabs take the space of the window title. Keep the right-hand controls at their natural
+   width even when VS Code expects a command center. The native window title still names the Dock,
+   Mission Control and Window menu entry. */
+.monaco-workbench .part.titlebar > .titlebar-container:has(> .titlebar-left > .cedian-project-tabs) > .titlebar-left { flex: 1 1 0%; min-width: 0; }
+.monaco-workbench .part.titlebar > .titlebar-container:has(> .titlebar-left > .cedian-project-tabs) > .titlebar-center { display: none; }
+.monaco-workbench .part.titlebar > .titlebar-container:has(> .titlebar-left > .cedian-project-tabs) > .titlebar-right { flex: 0 0 auto; width: auto; padding-left: 16px; }
 /* Above VS Code's drag region, as its menubar is (z-index 2500): the region is an absolutely placed
    sibling over the whole title bar, so a row without its own layer sits under it and a click on a
    tab drags the window instead. */
-.monaco-workbench .part.titlebar .cedian-project-tabs { position: relative; z-index: 2500; display: flex; align-items: center; gap: 2px; height: 100%; min-width: 0; overflow: hidden; padding: 0 6px; -webkit-app-region: no-drag; }
+.monaco-workbench .part.titlebar .cedian-project-tabs { position: relative; z-index: 2500; display: flex; align-items: center; gap: 4px; height: 100%; min-width: 0; padding: 0 6px; -webkit-app-region: no-drag; }
 /* On the Mac VS Code leaves the traffic lights no container of their own (titlebarPart.ts), so the
    row steps past them itself: the 70px VS Code gives them elsewhere. Full screen hides them. */
 .monaco-workbench.mac:not(.web):not(.fullscreen) .part.titlebar .cedian-project-tabs { margin-left: 70px; }
+.cedian-project-tab-list {
+	display: flex; align-items: center; gap: 4px; min-width: 0; height: 100%;
+	overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain;
+}
 .cedian-project-tabs .cedian-project-tab {
-	display: inline-flex; align-items: center; gap: 8px; height: 26px; max-width: 220px; min-width: 64px; padding: 0 10px;
-	border: 0; border-radius: 8px; background: transparent; cursor: pointer;
+	box-sizing: border-box; display: inline-flex; align-items: center; gap: 5px;
+	flex: 0 1 auto; width: 152px; min-width: 112px; height: 30px; padding: 0 7px 0 9px;
+	border: 1px solid transparent; border-radius: 9px; background: transparent; cursor: pointer;
 	color: var(--cedian-text-muted, var(--vscode-descriptionForeground)); font: inherit; font-size: 12px;
 	-webkit-app-region: no-drag;
 }
 .cedian-project-tabs .cedian-project-tab:hover { color: var(--cedian-text, var(--vscode-foreground)); background: var(--cedian-hover, var(--vscode-toolbar-hoverBackground)); }
-.cedian-project-tabs .cedian-project-tab.on { background: var(--cedian-raised, var(--vscode-toolbar-activeBackground)); color: var(--cedian-text, var(--vscode-foreground)); }
+.cedian-project-tabs .cedian-project-tab.on { border-color: var(--cedian-line, var(--vscode-contrastBorder, transparent)); background: var(--cedian-raised, var(--vscode-toolbar-activeBackground)); color: var(--cedian-text, var(--vscode-foreground)); }
 .cedian-project-tabs .cedian-project-tab:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
-/* A tab's × (projectTabs.ts) shows on hover or focus and takes the project off the bar
-   (desktop.projects). The + after the tabs opens a project or adds a repo. */
-.cedian-project-tabs .cedian-project-tab { flex: 0 1 auto; }
-.cedian-project-tabs .close { flex: none; display: none; width: 16px; height: 16px; margin-right: -4px; border-radius: 4px; line-height: 15px; text-align: center; font-size: 13px; color: var(--cedian-text-muted, var(--vscode-descriptionForeground)); }
+/* Reserve the close target so hover never changes the title width or shifts a neighbor. */
+.cedian-project-tabs .close { flex: none; visibility: hidden; width: 20px; height: 20px; border-radius: 5px; line-height: 20px; text-align: center; font-size: 14px; color: var(--cedian-text-muted, var(--vscode-descriptionForeground)); }
+.cedian-project-tabs .cedian-project-tab.on .close,
 .cedian-project-tabs .cedian-project-tab:hover .close,
-.cedian-project-tabs .cedian-project-tab:focus-visible .close { display: inline-block; }
+.cedian-project-tabs .cedian-project-tab:focus-visible .close { visibility: visible; }
 .cedian-project-tabs .close:hover { background: var(--cedian-hover, var(--vscode-toolbar-hoverBackground)); color: var(--cedian-text, var(--vscode-foreground)); }
+.monaco-workbench.monaco-enable-motion .cedian-project-tabs .cedian-project-tab {
+	transition: background-color 120ms ease-out, color 120ms ease-out;
+}
 .cedian-project-tabs .cedian-project-add {
 	flex: none; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 8px; background: transparent; cursor: pointer;
 	color: var(--cedian-text-muted, var(--vscode-descriptionForeground)); font: inherit; font-size: 16px; line-height: 26px;
@@ -363,8 +370,8 @@
 }
 .cedian-project-tabs .cedian-project-add:hover { color: var(--cedian-text, var(--vscode-foreground)); background: var(--cedian-hover, var(--vscode-toolbar-hoverBackground)); }
 .cedian-project-tabs .cedian-project-add:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
-.cedian-project-tabs .name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cedian-project-tabs .count { flex: none; font-size: 11px; font-weight: 600; line-height: 16px; }
+.cedian-project-tabs .name { flex: 1; min-width: 0; font-weight: 500; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cedian-project-tabs .count { flex: none; font-size: 11px; font-weight: 600; line-height: 16px; font-variant-numeric: tabular-nums; }
 .cedian-project-tabs .count.needs { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; text-align: center; background: var(--cedian-accent, var(--vscode-badge-background)); color: var(--cedian-app, var(--vscode-badge-foreground)); }
 .cedian-project-tabs .count.working { display: inline-flex; align-items: center; gap: 4px; color: var(--cedian-working, var(--vscode-progressBar-background)); }
 .cedian-project-tabs .count.working::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
@@ -440,6 +447,9 @@
 	body.cedian-vibrancy > .monaco-workbench:not(.hc-black):not(.hc-light) {
 		background-color: color-mix(in srgb, var(--cedian-frame, var(--vscode-titleBar-activeBackground)) 68%, transparent) !important;
 	}
+	body.cedian-vibrancy > .monaco-workbench.vs:not(.hc-black):not(.hc-light) {
+		background-color: var(--cedian-frame, var(--vscode-titleBar-activeBackground)) !important;
+	}
 	body.cedian-vibrancy > .monaco-workbench:not(.hc-black):not(.hc-light) > .monaco-grid-view,
 	body.cedian-vibrancy > .monaco-workbench:not(.hc-black):not(.hc-light) .part.titlebar,
 	body.cedian-vibrancy > .monaco-workbench:not(.hc-black):not(.hc-light) .part.activitybar,
@@ -472,11 +482,15 @@
 	}
 }
 
-/* The curtain (curtain.ts, src/blocks/curtain.ts): while the main window loads or shuts down (a
-   project tab switch does both), every part but the title bar is hidden, so the frame and the
-   project tabs show and the rest appears once, laid out as Cedian's. Should the curtain never be
-   lifted, it lifts itself after 4 s. As it lifts, the parts fade in when the window moves. */
-.monaco-workbench.cedian-curtain .part:not(.titlebar) { visibility: hidden; animation: cedian-curtain-fail 0s 4s forwards; }
+/* Restored editor groups can appear first. Visibility preserves space for the remaining parts. */
+.monaco-workbench.cedian-curtain:not(.cedian-primary-revealed) .part:not(.titlebar),
+.monaco-workbench.cedian-curtain.cedian-primary-revealed .part:not(.titlebar, .editor) {
+	visibility: hidden;
+	animation: cedian-curtain-fail 0s 4s forwards;
+}
 @keyframes cedian-curtain-fail { to { visibility: visible; } }
-.monaco-workbench.monaco-enable-motion.cedian-curtain-lifting .part:not(.titlebar) { animation: cedian-curtain-lift 120ms cubic-bezier(.5, .5, .75, 1); }
+.monaco-workbench.monaco-enable-motion.cedian-curtain-lifting:not(.cedian-primary-revealed) .part:not(.titlebar),
+.monaco-workbench.monaco-enable-motion.cedian-curtain-lifting.cedian-primary-revealed .part:not(.titlebar, .editor) {
+	animation: cedian-curtain-lift 120ms cubic-bezier(.5, .5, .75, 1);
+}
 @keyframes cedian-curtain-lift { from { opacity: 0; } }

@@ -72,7 +72,7 @@ export class AgentPaneView extends ViewPane {
 			float: thread => { this.commands.executeCommand('cedian.floatThread', thread ?? null); },
 		}));
 		const wire = CedianPanes.wire(this.daemon.client);
-		const pane = new AgentPane(parent.ownerDocument, wire, host);
+		const pane = new AgentPane(parent.ownerDocument, wire, { ...host, draftSlot: 'sidebar' });
 		this.pane = pane;
 		this._register({ dispose: () => { pane.dispose(); wire.dispose(); } });
 		this._register(CedianPanes.add(pane, this.scopedContextKeyService));

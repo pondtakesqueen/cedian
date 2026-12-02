@@ -21,7 +21,8 @@ use cedian_wire::{Build, Notice, Request, Status, ThreadInfo};
 use crate::{
     Cedia, auto_archive,
     cedia::{Flags, browser_sites, creator_on},
-    desktop_settings::{read_desktop, set_desktop_key, settings_path},
+    composer_drafts::ComposerDrafts,
+    desktop_settings::{patch_project_layout, read_desktop, set_desktop_key, settings_path},
     flow::{Flow, Held},
     follow::{Offsets, follow},
     keep_awake::KeepAwake,
@@ -74,6 +75,7 @@ pub struct Daemon {
     ledger: Ledger,
     /// Each thread's hunk decisions, under `<state dir>/review`.
     decisions: ThreadStore<cedian_review::Decisions>,
+    drafts: ComposerDrafts,
     /// Each thread's line comments and code review, under `<state dir>/notes`.
     notes: ThreadStore<cedian_wire::Notes>,
     /// The threads directories windows show, as last listed.
@@ -154,6 +156,7 @@ impl Daemon {
             keep_awake: KeepAwake::default(),
             ledger: Ledger::new(state_dir),
             decisions: ThreadStore::new(state_dir, "review"),
+            drafts: ComposerDrafts::new(state_dir),
             notes: ThreadStore::new(state_dir, "notes"),
             prints: Fingerprints::default(),
             seen: Seen::new(state_dir),
@@ -595,6 +598,21 @@ impl Daemon {
 
     pub fn handle(shared: &Shared, client: ClientId, request: Request) {
         match request {
+            Request::LoadDraft { cwd, slot } => {
+                let mut daemon = lock(shared);
+                match daemon.drafts.load(&cwd, &slot) {
+                    Ok(draft) => daemon.send(client, Notice::ComposerDraft { cwd, slot, draft }),
+                    Err(error) => {
+                        daemon.error(client, format!("Could not restore chat draft: {error:#}"))
+                    }
+                }
+            }
+            Request::SaveDraft { cwd, slot, draft } => {
+                let mut daemon = lock(shared);
+                if let Err(error) = daemon.drafts.save(&cwd, &slot, draft) {
+                    daemon.error(client, format!("Could not save chat draft: {error:#}"));
+                }
+            }
             Request::Threads { cwd } => {
                 let mut daemon = lock(shared);
                 let slug = project_key(&cwd);
@@ -1390,6 +1408,12 @@ impl Daemon {
             }
             Request::Settings => lock(shared).settings(client),
             Request::SetDesktop { key, value } => lock(shared).set_desktop(client, &key, value),
+            Request::PatchProjectLayout { cwd, changes } => {
+                let mut daemon = lock(shared);
+                let path = settings_path(&daemon.home);
+                let result = patch_project_layout(&path, &cwd, changes);
+                daemon.updated_desktop(client, path, result);
+            }
             Request::Review { cwd, thread } => {
                 lock(shared).review(client, &cwd, &thread, None);
             }
@@ -1581,7 +1605,17 @@ impl Daemon {
 
     fn set_desktop(&mut self, client: ClientId, key: &str, value: serde_json::Value) {
         let path = settings_path(&self.home);
-        match set_desktop_key(&path, key, value) {
+        let result = set_desktop_key(&path, key, value);
+        self.updated_desktop(client, path, result);
+    }
+
+    fn updated_desktop(
+        &mut self,
+        client: ClientId,
+        path: PathBuf,
+        result: anyhow::Result<serde_json::Value>,
+    ) {
+        match result {
             Ok(desktop) => {
                 let clients: Vec<ClientId> = self.clients.keys().copied().collect();
                 for id in clients {
