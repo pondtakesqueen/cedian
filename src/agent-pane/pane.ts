@@ -2024,7 +2024,7 @@ export class AgentPane {
   private renderComposer(): void {
     const d = this.doc;
     const running = isRunning(this.state);
-    this.input.placeholder = running ? "Your message waits for the agent's next turn" : this.sideOf ? "Ask about this thread: read-only, and nothing here goes back to it" : this.state.thread ? "Ask anything, @tag files/folders, or use / to show available commands" : "Ask anything, @tag files/folders, or use / to show available commands";
+    this.input.placeholder = running ? "Your message waits for the agent's next turn" : this.sideOf ? "Ask about this thread: read-only, and nothing here goes back to it" : this.state.thread ? "Continue this thread · @ files · / commands" : "Ask anything · @ files · / commands";
     this.renderSend();
     const drawn = this.composerSignature();
     if (drawn === this.drawnComposer) return;
