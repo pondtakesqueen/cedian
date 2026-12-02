@@ -1094,3 +1094,20 @@ describe("agent pane while a thread streams", () => {
     expect(pane.composer.placeholder).not.toContain("waits");
   });
 });
+
+describe("agent pane answers", () => {
+  it("draws an answer's markdown and opens its links outside the window", () => {
+    const urls: string[] = [];
+    const { pane, emit } = setup({ openUrl: (u) => urls.push(u) });
+    emit({ kind: "threads", cwd: "/r", threads: [info({})] });
+    pane.openThread("t-1");
+    emit({ kind: "blocks", thread: "t-1", from: 0, blocks: [{ kind: "text", text: "Done: see [the PR](https://github.com/o/r/pull/2).\n\n```sh\nnpm test\n```", streaming: false }], run_cost: 0 });
+    const ans = pane.root.querySelector(".ans")!;
+    expect(ans.querySelector("pre code")?.textContent).toBe("npm test");
+    const link = ans.querySelector("a")!;
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+    link.dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(true);
+    expect(urls).toEqual(["https://github.com/o/r/pull/2"]);
+  });
+});

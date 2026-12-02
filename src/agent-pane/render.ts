@@ -1,6 +1,8 @@
 // Draws the agent pane's items as DOM, with the prototype's class names, into any Document
-// (the workbench's, or a test's). Text always goes in as text, never as HTML.
+// (the workbench's, or a test's). Text always goes in as text, never as HTML; an answer's
+// Markdown is drawn as elements (markdown.ts).
 import type { Item, ToolRow } from "./items.js";
+import { markdown } from "./markdown.js";
 
 export function renderItems(doc: Document, items: Item[]): HTMLElement {
   return new ItemsView(doc).update(items);
@@ -56,7 +58,7 @@ export function same(a: unknown, b: unknown): boolean {
 function grow(doc: Document, node: HTMLElement, was: Item, item: Item): boolean {
   if (was.k === "answer" && item.k === "answer") {
     node.className = item.streaming ? "ans streaming" : "ans";
-    node.textContent = item.text;
+    if (was.text !== item.text) node.replaceChildren(...markdown(doc, item.text));
     return true;
   }
   if (was.k === "think" && item.k === "think") {
@@ -67,7 +69,6 @@ function grow(doc: Document, node: HTMLElement, was: Item, item: Item): boolean 
     if (was.text !== item.text) body.textContent = item.text;
     return true;
   }
-  void doc;
   return false;
 }
 
@@ -97,8 +98,11 @@ function renderItem(doc: Document, item: Item): HTMLElement {
       think.append(el(doc, "summary", "", thinkLabel(item)), el(doc, "div", "thinkbody", item.text));
       return think;
     }
-    case "answer":
-      return el(doc, "div", item.streaming ? "ans streaming" : "ans", item.text);
+    case "answer": {
+      const ans = el(doc, "div", item.streaming ? "ans streaming" : "ans");
+      ans.append(...markdown(doc, item.text));
+      return ans;
+    }
     case "tools": {
       const names = new Map<string, number>();
       for (const call of item.calls) names.set(call.name, (names.get(call.name) ?? 0) + 1);

@@ -7,8 +7,34 @@
 .cedian-agent-pane .empty { padding: 24px 16px; color: var(--cedian-text-muted); text-align: center; }
 .cedian-agent-pane .conv { padding: 8px 16px 12px; }
 .cedian-agent-pane .col { display: flex; flex-direction: column; gap: var(--cedian-gap, 12px); max-width: 680px; margin: 0 auto; }
-.cedian-agent-pane .ans { overflow-wrap: anywhere; white-space: pre-wrap; }
-.cedian-agent-pane .ans.streaming::after { content: '▍'; color: var(--cedian-accent); }
+.cedian-agent-pane .ans { overflow-wrap: anywhere; }
+/* An answer's Markdown (src/agent-pane/markdown.ts): the pane's own sizes, a step apart, no page titles. */
+.cedian-agent-pane .ans > :first-child { margin-top: 0; }
+.cedian-agent-pane .ans > :last-child { margin-bottom: 0; }
+.cedian-agent-pane .ans p, .cedian-agent-pane .ans ul, .cedian-agent-pane .ans ol, .cedian-agent-pane .ans pre, .cedian-agent-pane .ans blockquote, .cedian-agent-pane .ans .md-table { margin: 0 0 8px; }
+.cedian-agent-pane .ans h3, .cedian-agent-pane .ans h4, .cedian-agent-pane .ans h5, .cedian-agent-pane .ans h6 { margin: 14px 0 6px; font-weight: 600; line-height: 1.4; }
+.cedian-agent-pane .ans h3 { font-size: 15px; }
+.cedian-agent-pane .ans h4 { font-size: 14px; }
+.cedian-agent-pane .ans h5, .cedian-agent-pane .ans h6 { font-size: 13px; color: var(--cedian-text-muted); }
+.cedian-agent-pane .ans ul, .cedian-agent-pane .ans ol { padding-left: 20px; }
+.cedian-agent-pane .ans li + li { margin-top: 2px; }
+.cedian-agent-pane .ans li > ul, .cedian-agent-pane .ans li > ol, .cedian-agent-pane .ans li > p { margin: 2px 0 0; }
+.cedian-agent-pane .ans code { font-family: var(--cedian-font-code); font-size: var(--cedian-code-size, 12px); padding: 1px 4px; border-radius: 4px; background: color-mix(in srgb, var(--cedian-text) 7%, transparent); }
+.cedian-agent-pane .ans pre { position: relative; padding: 10px 12px; border-radius: 8px; background: var(--cedian-sheet); box-shadow: inset 0 0 0 1px var(--cedian-line); overflow-x: auto; line-height: 1.5; }
+.cedian-agent-pane .ans pre code { padding: 0; background: none; white-space: pre; }
+.cedian-agent-pane .ans .md-copy { position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; border: 0; border-radius: 6px; background: var(--cedian-raised); color: var(--cedian-text-faint); opacity: 0; cursor: pointer; }
+.cedian-agent-pane .ans .md-copy::before { content: "\29C9"; font-size: 12px; }
+.cedian-agent-pane .ans .md-copy.done::before { content: "\2713"; color: var(--cedian-diff-add); }
+.cedian-agent-pane .ans pre:hover .md-copy, .cedian-agent-pane .ans .md-copy:focus-visible, .cedian-agent-pane .ans .md-copy.done { opacity: 1; }
+.cedian-agent-pane .ans blockquote { padding-left: 12px; border-left: 2px solid var(--cedian-line-strong); color: var(--cedian-text-muted); }
+.cedian-agent-pane .ans a { color: var(--cedian-accent-text, var(--cedian-accent)); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 2px; }
+.cedian-agent-pane .ans a:hover { text-decoration-color: currentColor; }
+.cedian-agent-pane .ans hr { border: 0; border-top: 1px solid var(--cedian-line); margin: 12px 0; }
+.cedian-agent-pane .ans .md-table { overflow-x: auto; }
+.cedian-agent-pane .ans table { border-collapse: collapse; font-size: 12px; }
+.cedian-agent-pane .ans th, .cedian-agent-pane .ans td { padding: 4px 10px; border-bottom: 1px solid var(--cedian-line); text-align: left; vertical-align: top; }
+.cedian-agent-pane .ans th { font-weight: 600; color: var(--cedian-text-muted); }
+.cedian-agent-pane .ans.streaming > :last-child::after, .cedian-agent-pane .ans.streaming:empty::after { content: '▍'; color: var(--cedian-accent); }
 .cedian-agent-pane .sdiv { text-align: center; color: var(--cedian-text-faint); font-size: 11px; }
 .cedian-agent-pane .m { font-family: var(--cedian-font-code); font-size: var(--cedian-code-size, 12px); }
 .cedian-agent-pane .small { color: var(--cedian-text-muted); font-size: 12px; }

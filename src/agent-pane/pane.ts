@@ -287,6 +287,13 @@ export class AgentPane {
     this.root.append(this.header, this.log, dock);
     this.undock = dockUnder(this.root, this.log, dock);
     this.unwatchSize = this.watchSize();
+    // A link in an answer opens outside the workbench, as the PR chip's does; it never navigates the window.
+    this.log.addEventListener("click", (e) => {
+      const a = (e.target as Element | null)?.closest?.("a[href]");
+      if (!a) return;
+      e.preventDefault();
+      this.host.openUrl(a.getAttribute("href")!);
+    });
     this.findBar = new FindBar(doc, this.root, this.log, () => this.input.focus());
     this.input.addEventListener("input", () => this.typed());
     this.input.addEventListener("keydown", (e) => this.key(e));
