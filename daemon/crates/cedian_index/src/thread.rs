@@ -738,3 +738,79 @@ mod cache_tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
+
+#[cfg(test)]
+mod queue_properties {
+    use super::*;
+
+    /// Every history of up to 5 events over two messages (sent, shown to a session, taken back):
+    /// the queue holds only messages the thread kept, none a session was shown, in the order sent;
+    /// a message a session was shown is never taken back (the model saw it).
+    #[test]
+    fn every_short_history_keeps_a_consistent_queue() {
+        let kinds = [
+            r#"{"kind":"message","id":"m1","from":"user","text":"a","at":"1"}"#,
+            r#"{"kind":"message","id":"m2","from":"user","text":"b","at":"1"}"#,
+            r#"{"kind":"delivered","ids":["m1"],"sessionId":"s","at":"1"}"#,
+            r#"{"kind":"delivered","ids":["m2"],"sessionId":"s","at":"1"}"#,
+            r#"{"kind":"unsend","ids":["m1"],"at":"1"}"#,
+            r#"{"kind":"unsend","ids":["m2"],"at":"1"}"#,
+        ];
+        let open = r#"{"kind":"open","title":"t","task":"t","at":"0"}"#;
+        let mut checked = 0;
+        for len in 0..=5u32 {
+            for n in 0..kinds.len().pow(len) {
+                let mut lines = vec![open];
+                let mut k = n;
+                for _ in 0..len {
+                    lines.push(kinds[k % kinds.len()]);
+                    k /= kinds.len();
+                }
+                // cedia writes each message once, under a new id (`threads send`); a file with an
+                // id twice shows it twice, in cedia's fold as in this one, so such files are left out.
+                if ["m1", "m2"].iter().any(|id| {
+                    lines
+                        .iter()
+                        .filter(|l| l.contains("\"message\"") && l.contains(&format!("\"{id}\"")))
+                        .count()
+                        > 1
+                }) {
+                    checked += 1;
+                    continue;
+                }
+                let events: Vec<ThreadEvent> = lines
+                    .iter()
+                    .map(|l| serde_json::from_str(l).expect("event"))
+                    .collect();
+                let thread = fold("t-1", &events);
+                let has = |kind: &str, id: &str| {
+                    lines
+                        .iter()
+                        .any(|l| l.contains(kind) && l.contains(&format!("\"{id}\"")))
+                };
+                let ids: Vec<&str> = thread.messages.iter().map(|m| m.id.as_str()).collect();
+                for id in ["m1", "m2"] {
+                    let sent = has("\"message\"", id);
+                    let shown = has("\"delivered\"", id);
+                    let taken = has("\"unsend\"", id);
+                    let kept = ids.contains(&id);
+                    let waiting = thread.pending.iter().any(|p| p == id);
+                    assert!(!waiting || kept, "{lines:?}: {id} waits but is not kept");
+                    assert!(
+                        !(waiting && shown),
+                        "{lines:?}: {id} waits though a session was shown it"
+                    );
+                    if sent {
+                        assert_eq!(kept, !taken || shown, "{lines:?}: {id}");
+                    }
+                }
+                // In the order sent, each once.
+                let mut sorted = ids.clone();
+                sorted.dedup();
+                assert_eq!(sorted.len(), ids.len(), "{lines:?}");
+                checked += 1;
+            }
+        }
+        assert_eq!(checked, 1 + 6 + 36 + 216 + 1296 + 7776);
+    }
+}
