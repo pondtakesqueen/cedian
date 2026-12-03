@@ -2,6 +2,11 @@
    (spec §3.3, §4.4). The layer covers the editor area and lets clicks through; each floating block
    is a card with a header to drag it by. Moves glide unless Reduce Motion is on (spec §9 a11y). */
 .cedian-block-frame { position: relative; }
+/* In the workbench, the layer starts below the editor tabs' row: a block resting top right covered the
+   editor's own title buttons (Float, split, more), so a second Float from there could not be clicked
+   until the block moved (2026-12-03). The layer's frame is what it lays blocks out in, so they keep
+   their corners. */
+.cedian-block-frame > .cedian-blocks { top: var(--editor-group-tab-height, 35px); }
 /* Clipped, not hidden: an overflow:hidden box still scrolls when something in it takes focus, so a
    block expanded and focused (the agent's composer at its bottom) slid its own header out of sight
    until the card had grown. `clip` never scrolls. */
