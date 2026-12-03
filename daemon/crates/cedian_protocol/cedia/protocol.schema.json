@@ -432,6 +432,7 @@
         "media-route",
         "code-review",
         "complete",
+        "complete.serve",
         "context",
         "threads.recap",
         "desktop.projects",

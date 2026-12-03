@@ -97,9 +97,9 @@ pub struct Daemon {
     gh_login: Option<String>,
     /// Threads whose PR the person stopped watching.
     pr_unwatched: crate::pr_watch::Unwatched,
-    /// Each window's latest tab completion: its id, and the pid of the cedia answering it once
-    /// started. A newer ask stops the one before.
-    completing: HashMap<ClientId, (String, Option<u32>)>,
+    /// Each window's latest tab completion: its id, and what stops it once started (its cedia,
+    /// or the ask in `cedia complete --serve`). A newer ask stops the one before.
+    completing: HashMap<ClientId, (String, Option<AskStop>)>,
     /// Each window's open side chats (`Request::Side`), with their project: thrown away when it
     /// closes one, and when it goes, so a side chat outlives neither.
     sides: HashMap<ClientId, Vec<(PathBuf, String)>>,
@@ -361,8 +361,8 @@ impl Daemon {
 
     pub fn disconnect(&mut self, id: ClientId) {
         self.clients.remove(&id);
-        if let Some((_, Some(pid))) = self.completing.remove(&id) {
-            stop_child(pid);
+        if let Some((ask, Some(stop))) = self.completing.remove(&id) {
+            stop.stop(&ask);
         }
         for run in self.runs.values_mut() {
             if run.requester == Some(id) {
@@ -947,30 +947,41 @@ impl Daemon {
                     return lock(shared).send(client, Notice::Completion { id, completion });
                 }
                 // The window typed on: the ask before this one is stale, so its cedia stops.
-                if let Some((_, Some(pid))) =
+                if let Some((ask, Some(stop))) =
                     lock(shared).completing.insert(client, (id.clone(), None))
                 {
-                    stop_child(pid);
+                    stop.stop(&ask);
                 }
+                // One `cedia complete --serve` for every ask when this cedia has it, else a
+                // `cedia complete` per ask.
+                let served = Self::can(shared, cedian_protocol::Capability::CompleteServe).1;
                 let shared = shared.clone();
                 std::thread::spawn(move || {
                     let mine =
                         |d: &Daemon| d.completing.get(&client).is_some_and(|(i, _)| *i == id);
-                    let completion = cedia.complete(
-                        &cwd,
-                        &file,
-                        &at,
-                        text.as_deref(),
-                        model.as_deref(),
-                        |pid| {
-                            let mut d = lock(&shared);
-                            if mine(&d) {
-                                d.completing.insert(client, (id.clone(), Some(pid)));
-                            } else {
-                                stop_child(pid);
-                            }
-                        },
-                    );
+                    let started = |stop: AskStop| {
+                        let mut d = lock(&shared);
+                        if mine(&d) {
+                            d.completing.insert(client, (id.clone(), Some(stop)));
+                        } else {
+                            stop.stop(&id);
+                        }
+                    };
+                    let completion = if served {
+                        cedia.complete_served(
+                            &id,
+                            &cwd,
+                            &file,
+                            &at,
+                            text.as_deref(),
+                            model.as_deref(),
+                            |serve| started(AskStop::Serve(serve)),
+                        )
+                    } else {
+                        cedia.complete(&cwd, &file, &at, text.as_deref(), model.as_deref(), |pid| {
+                            started(AskStop::Pid(pid))
+                        })
+                    };
                     let mut d = lock(&shared);
                     // A stopped ask gets no answer: the window has moved on to a newer one.
                     if !mine(&d) {
@@ -2500,6 +2511,23 @@ fn blocks(thread: &str, changes: Vec<Change>) -> impl Iterator<Item = Notice> + 
 }
 
 /// Stops a cedia the daemon started for an ask that is no longer wanted.
+/// What stops a tab completion ask that a newer one made stale: its own `cedia complete`, or
+/// the ask in the `cedia complete --serve` that has it.
+#[derive(Debug)]
+enum AskStop {
+    Pid(u32),
+    Serve(std::sync::Arc<crate::complete_serve::CompleteServe>),
+}
+
+impl AskStop {
+    fn stop(self, ask: &str) {
+        match self {
+            Self::Pid(pid) => stop_child(pid),
+            Self::Serve(serve) => serve.cancel(ask),
+        }
+    }
+}
+
 fn stop_child(pid: u32) {
     if let Ok(pid) = libc::pid_t::try_from(pid) {
         // SAFETY: kill only sends a signal. The pid is a child of this daemon whose ask is still

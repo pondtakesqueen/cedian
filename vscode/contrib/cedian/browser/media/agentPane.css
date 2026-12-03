@@ -267,6 +267,17 @@
    as an icon, a receipt puts its stats under the verdict, cedia's question marks its recommended
    answer, and the plan shows how far it is. Yellow stays to the question's left edge. */
 .cedian-agent-pane .ubub { align-self: flex-end; max-width: min(84%, 560px); background: color-mix(in srgb, var(--cedian-text) 6%, var(--cedian-app)); border-radius: 12px; padding: 8px 14px; overflow-wrap: anywhere; white-space: pre-wrap; }
+/* A message that started a run: Edit and Rewind under it, shown on hover or keyboard focus. */
+.cedian-agent-pane .umsg { align-self: flex-end; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; max-width: min(84%, 560px); }
+.cedian-agent-pane .umsg > .ubub { max-width: 100%; }
+.cedian-agent-pane .uacts { display: flex; gap: 2px; opacity: 0; transition: opacity 120ms ease; }
+.cedian-agent-pane .umsg:hover .uacts, .cedian-agent-pane .umsg:focus-within .uacts { opacity: 1; }
+.cedian-agent-pane .uact { min-height: 28px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--cedian-text-faint); font: inherit; font-size: 12px; cursor: pointer; }
+.cedian-agent-pane .uact:hover { background: var(--cedian-hover); color: var(--cedian-text); }
+@media (prefers-reduced-motion: reduce) { .cedian-agent-pane .uacts { transition: none; } }
+.cedian-agent-pane .card.editing > .row, .cedian-agent-pane .card.rewind > .row { display: flex; align-items: center; gap: 6px; }
+.cedian-agent-pane .card.editing > .row > .sp, .cedian-agent-pane .card.rewind > .row > .sp { flex: 1 1 0; }
+.cedian-agent-pane .card.editing { box-shadow: inset 0 0 0 1px var(--cedian-accent-text); font-size: 12px; }
 .cedian-agent-pane details > summary { list-style: none; cursor: pointer; }
 .cedian-agent-pane details > summary::-webkit-details-marker { display: none; }
 .cedian-agent-pane .think > summary { display: flex; align-items: center; gap: 6px; color: var(--cedian-text-faint); font-size: 13px; }

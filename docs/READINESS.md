@@ -370,7 +370,14 @@
   0/60 errors, about $0.00006 a call); pause to ghost text p50 1.8 s in the
   app. Ghost text showed, Tab took it, typing on cleared it and the toggle
   turned it off; the suggest list hiding it and a doubled `}` are fixed
-  since and still to be tried again
+  since and still to be tried again. One process for every ask (2026-12-03): when cedia lists
+  `complete.serve`, the daemon keeps one `cedia complete --serve` per cedia and project roots
+  (`complete_serve.rs`), started on the first ask and stopped after 10 idle minutes, and a
+  stale ask is cancelled by a line instead of a kill; the editor waits 150 ms, not 250. On
+  faux in the cloud, ask to answer through the daemon went from 69–103 ms to 6–7 ms
+  (`node test/smoke/complete-serve.mjs <cedian-daemon> <cedia>`); the model's part is still
+  to be measured on the Mac (`bun evals/complete-bench.ts` in cedia). Pin moved to cedia-code#263's head 81a5183
+  (protocol f7bbaec7d3032cbc, `complete.serve`), to move to cedia main once it merges
 - [ ] §13 gates: a11y, Thai, 3 error levels, telemetry off, legal review
   (2026-10-29, on the owner's Mac at cedian 9d14508 + the offline fix,
   cedia main b140712):

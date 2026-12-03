@@ -15,7 +15,7 @@ import { ACTION_BUSY, ACTION_LABEL, branchLine, gitActions, pendingLine } from "
 import { newPrUi, prBlock, type PrUi } from "./pr-block.js";
 import { firstTab, prListCard, type PrListTab } from "./pr-list.js";
 import { filterOf, issuesCard, issueTask, newIssuesUi, type IssuesUi } from "./issues.js";
-import { items } from "./items.js";
+import { items, withRuns, type Item, type RunMark } from "./items.js";
 import { ItemsView, setChildren } from "./render.js";
 import { dockUnder, NEAR_BOTTOM, stickToBottom } from "./stick.js";
 import { icon, type IconName } from "./icons.js";
@@ -213,6 +213,12 @@ export class AgentPane {
   private picker = false;
   /** The latest turn's files (the edited-files card), and whether Undo has taken them back. */
   private turn: { files: TurnFile[]; undone: boolean; busy: boolean; skipped: string[] } = { files: [], undone: false, busy: false, skipped: [] };
+  /** Edit and resend: the run whose message the composer holds, to send as a new thread from just before it; and the draft it put aside. */
+  private editing?: { thread: string; run: RunMark; saved: Draft };
+  /** Rewind asked about: the run to go back to before, and cedia's refusal when it gave one (`force` when Rewind anyway goes past it). */
+  private rewinding?: { thread: string; run: RunMark; busy: boolean; error?: string; force?: boolean };
+  /** The drawn messages that started a run, by run number: what Edit and Rewind act on. */
+  private marks = new Map<number, RunMark>();
   private pickerQuery = "";
   private pickerTab = "";
   private desktop: Desktop = {};
@@ -287,6 +293,14 @@ export class AgentPane {
       if (!app) return;
       const r = approveApp(this.desktop, app);
       if (!("error" in r)) this.wire.request({ op: "set_desktop", key: "computer", value: r });
+    });
+    // Edit and Rewind on a message that started a run.
+    this.log.addEventListener("click", (e) => {
+      const act = (e.target as HTMLElement | null)?.closest<HTMLElement>("[data-act]");
+      const run = this.marks.get(Number(act?.closest<HTMLElement>(".umsg")?.dataset.run));
+      if (!act || !run || !this.state.thread) return;
+      if (act.dataset.act === "edit") this.editRun(run);
+      else if (act.dataset.act === "rewind") this.askRewind(run);
     });
     this.log.setAttribute("role", "log");
     this.log.setAttribute("aria-live", "polite");
@@ -680,6 +694,23 @@ export class AgentPane {
         this.turn = { ...this.turn, undone: n.result.action === "undo", busy: false, skipped: n.result.skipped };
         this.wire.request({ op: "review", cwd: this.cwd, thread: n.thread });
         break;
+      case "rewound": {
+        const asked = this.rewinding;
+        if (!asked || n.thread !== asked.thread || n.n !== asked.run.n) break;
+        if ("error" in n.result) {
+          this.rewinding = { ...asked, busy: false, error: n.result.error, force: n.result.force === true };
+          break;
+        }
+        this.rewinding = undefined;
+        // The thread as it is now, drawn again from cedia's files; the message's words come back
+        // to the composer to send again, changed or not.
+        if (n.thread === this.state.thread) this.reload();
+        if (isEmpty(this.draft)) {
+          this.input.value = asked.run.text;
+          this.renderComposer();
+        }
+        break;
+      }
       case "pr_view":
         if (n.thread !== this.state.thread) break;
         this.pr = either(n.view);
@@ -805,6 +836,9 @@ export class AgentPane {
   private leave(): void {
     // A question still open goes with the thread; its words go back to the composer.
     this.answerCold("cancel");
+    // An edit or a rewind asked about belongs to the thread it was on.
+    this.editing = undefined;
+    this.rewinding = undefined;
     if (this.state.thread) this.wire.request({ op: "close", thread: this.state.thread });
     this.then = undefined;
   }
@@ -855,6 +889,7 @@ export class AgentPane {
   }
 
   private send(): void {
+    if (this.editing) return this.sendEdit();
     if (this.input.value.trim() === CODE_REVIEW) return this.codeReview();
     if (this.input.value.trim() === ARCHIVE) return this.archive();
     if (this.input.value.trim() === PRS) return this.openPrs();
@@ -1120,6 +1155,11 @@ export class AgentPane {
         return;
       }
     }
+    if (e.key === "Escape" && this.editing) {
+      e.preventDefault();
+      this.cancelEdit();
+      return;
+    }
     // Enter sends; Shift+Enter is a new line; a Thai or other IME composing keeps its Enter.
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
@@ -1162,7 +1202,7 @@ export class AgentPane {
 
   /** Only the conversation, as a streamed answer grows it. */
   private renderConversation(nearBottom: boolean): void {
-    this.itemsView.update(items(visibleBlocks(withoutTriage(this.state.view.blocks as Block[]), this.viewMode)));
+    this.itemsView.update(this.shownItems());
     if (nearBottom) this.log.scrollTop = this.log.scrollHeight;
     this.findBar.refreshIn(this.itemsView.changed);
   }
@@ -1391,7 +1431,7 @@ export class AgentPane {
         parts.push(starters);
       }
     } else {
-      parts.push(this.itemsView.update(items(visibleBlocks(withoutTriage(this.state.view.blocks as Block[]), this.viewMode))));
+      parts.push(this.itemsView.update(this.shownItems()));
       if (!this.state.caught) parts.push(el(d, "div", "small loading", "Loading thread…"));
     }
     if (this.state.thread) {
@@ -1409,6 +1449,7 @@ export class AgentPane {
     if (this.prsOpen) parts.push(this.prsCard());
     if (this.issues) parts.push(this.issuesCard(this.issues));
     if (this.state.thread && this.pr && typeof this.pr === "object") parts.push(this.prCard(this.pr));
+    if (this.rewinding && this.rewinding.thread === this.state.thread) parts.push(this.rewindCard(this.rewinding));
     if (this.state.error) parts.push(el(d, "div", "error bad", this.state.error));
     setChildren(this.log, parts);
     if (nearBottom) this.log.scrollTop = this.log.scrollHeight;
@@ -1472,10 +1513,12 @@ export class AgentPane {
   private renderPinned(): void {
     const todo = this.state.thread ? todoCard(this.state.info) : undefined;
     const ask = this.state.thread ? askCard(this.state.info) : undefined;
-    const drawn = JSON.stringify([this.state.thread, this.cwd, todo, ask, this.stepsOpen]);
+    const editing = this.editing?.thread === this.state.thread ? this.editing?.run.n : undefined;
+    const drawn = JSON.stringify([this.state.thread, this.cwd, todo, ask, this.stepsOpen, editing]);
     if (drawn === this.drawnPinned) return;
     this.drawnPinned = drawn;
     const parts: HTMLElement[] = [];
+    if (editing !== undefined) parts.push(this.editingCard(editing));
     if (todo) parts.push(this.todoCard(todo));
     if (ask) parts.push(this.askCard(ask));
     this.pinned.replaceChildren(...parts);
@@ -1570,6 +1613,118 @@ export class AgentPane {
       }, "opt"),
     );
     card.append(options);
+    return card;
+  }
+
+  /** The thread's items as drawn, its messages that started a run marked for Edit and Rewind. */
+  private shownItems(): Item[] {
+    const list = items(visibleBlocks(withoutTriage(this.state.view.blocks as Block[]), this.viewMode));
+    const marked = withRuns(list, this.rewritable() ? (this.state.info?.runs ?? []) : []);
+    this.marks = new Map(marked.flatMap((i): [number, RunMark][] => (i.k === "user" && i.run ? [[i.run.n, i.run]] : [])));
+    return marked;
+  }
+
+  /**
+   * Whether the open thread's messages offer Edit and Rewind: a thread at rest (cedia refuses to
+   * rewind one at work, and a fork of one mid-run would miss its end), not a side chat or the
+   * project chat, from a cedia that forks and rewinds.
+   */
+  private rewritable(): boolean {
+    return !!this.state.thread && !this.sideOf && !this.chat && !isRunning(this.state) && this.can("threads.fork") && this.can("threads.restore-json");
+  }
+
+  /** Edit: the message's words go to the composer, and Send makes a new thread from just before it. */
+  private editRun(run: RunMark): void {
+    const thread = this.state.thread!;
+    this.rewinding = undefined;
+    this.editing = { thread, run, saved: this.editing?.saved ?? this.draft };
+    this.input.value = run.text;
+    // None named: the resent message keeps the run's own images (cedia names them in its fork).
+    this.images = [];
+    this.render();
+    this.input.focus();
+    this.input.setSelectionRange(this.input.value.length, this.input.value.length);
+  }
+
+  private cancelEdit(): void {
+    const saved = this.editing?.saved;
+    this.editing = undefined;
+    this.input.value = saved?.text ?? "";
+    this.images = [...(saved?.images ?? [])];
+    this.render();
+  }
+
+  /** The edited message, sent as a new thread from just before its run; the thread it came from stays as it was. */
+  private sendEdit(): void {
+    const { thread, run } = this.editing!;
+    const text = this.input.value.trim();
+    if (!text) return;
+    const permission = this.chosen.has("permission") ? this.choices.permission : threadPermission(this.state.info) ?? this.choices.permission;
+    const request: Request = {
+      op: "fork",
+      cwd: this.cwd,
+      thread,
+      run: run.id,
+      text,
+      ...(this.chosen.has("model") && this.choices.model ? { model: this.choices.model } : {}),
+      ...(permission ? { permission } : {}),
+      ...(this.choices.effort ? { effort: this.choices.effort } : {}),
+      ...(this.images.length ? { images: this.images } : {}),
+    };
+    this.editing = undefined;
+    this.sent([request]);
+  }
+
+  private askRewind(run: RunMark): void {
+    this.rewinding = { thread: this.state.thread!, run, busy: false };
+    this.render();
+  }
+
+  /** The thread again from cedia's files, after a rewind took runs out of it. */
+  private reload(): void {
+    const id = this.state.thread!;
+    const info = this.state.info;
+    this.leave();
+    this.state = { ...openState(this.host.cwd, id), ...(info ? { info, status: info.status } : {}) };
+    this.wire.request({ op: "open", cwd: this.host.cwd, thread: id });
+    this.wire.request({ op: "threads", cwd: this.host.cwd });
+    this.readTurn(id);
+    this.wire.request({ op: "review", cwd: this.cwd, thread: id });
+  }
+
+  /** Over the composer while it holds a message to resend: what Send does, and the way out. */
+  private editingCard(n: number): HTMLElement {
+    const d = this.doc;
+    const card = el(d, "div", "card editing");
+    const row = el(d, "div", "row");
+    row.append(
+      el(d, "span", "", `Editing message ${n}: Send starts a new thread from just before it, and this one stays as it is`),
+      el(d, "span", "sp"),
+      button(d, "Cancel", () => this.cancelEdit(), "btn small"),
+    );
+    card.append(row);
+    return card;
+  }
+
+  /** Rewind, asked first: what goes, and cedia's refusal with Rewind anyway when it allows one. */
+  private rewindCard(r: NonNullable<AgentPane["rewinding"]>): HTMLElement {
+    const d = this.doc;
+    const card = el(d, "div", "card rewind");
+    card.append(el(d, "div", "", `Rewind to before message ${r.run.n}?`));
+    card.append(el(d, "div", "small", "What came after it leaves the conversation, and the files the agent changed since go back as they were. Its words come back to the composer."));
+    if (r.error) card.append(el(d, "div", "small warn", r.error));
+    const row = el(d, "div", "row");
+    const go = button(d, r.busy ? "Rewinding…" : r.force ? "Rewind anyway" : "Rewind", () => {
+      this.rewinding = { ...r, busy: true };
+      this.wire.request({ op: "rewind", cwd: this.cwd, thread: r.thread, n: r.run.n, ...(r.force ? { force: true } : {}) });
+      this.render();
+    }, "btn small primary");
+    go.disabled = r.busy || (r.error !== undefined && !r.force);
+    row.append(el(d, "span", "sp"), button(d, "Cancel", () => {
+      this.rewinding = undefined;
+      this.render();
+    }, "btn small"), go);
+    card.append(row);
     return card;
   }
 

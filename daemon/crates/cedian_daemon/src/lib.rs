@@ -7,6 +7,7 @@ mod atomic;
 mod auto_archive;
 mod cedia;
 mod clone_ignored;
+mod complete_serve;
 mod composer_drafts;
 mod computer;
 mod daemon;
