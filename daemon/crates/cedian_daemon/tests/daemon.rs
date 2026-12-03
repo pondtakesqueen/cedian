@@ -2675,6 +2675,60 @@ fn creator_mode_gives_a_run_creator_on_only_when_the_owner_turned_it_on_and_cedi
     assert!(!on(&run("\"todo\"", true)));
 }
 
+#[cfg(unix)]
+#[test]
+fn computer_use_hands_a_run_the_driver_socket_only_when_turned_on_and_cedia_can() {
+    use std::os::unix::fs::PermissionsExt;
+    let run = |caps: &str, enabled: bool| -> Vec<String> {
+        let harness = start_with("edit-and-check", caps);
+        std::fs::create_dir_all(&harness.home).expect("home");
+        // A fake cua-driver: makes its socket path and waits on stdin, as the real one does.
+        let driver = harness.home.join("cua-driver");
+        std::fs::write(&driver, "#!/bin/sh\ntouch \"$4\"\nexec cat >/dev/null\n").expect("driver");
+        std::fs::set_permissions(&driver, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        std::fs::write(
+            harness.home.join("settings.json"),
+            serde_json::json!({ "desktop": { "computer": {
+                "enabled": enabled, "apps": ["Notes"], "driver": driver,
+            } } })
+            .to_string(),
+        )
+        .expect("settings");
+        let mut window = Window::connect(&harness);
+        window.ask(Request::Prompt {
+            cwd: harness.cwd.clone(),
+            text: "write a note".into(),
+            thread: None,
+            worktree: false,
+            profile: None,
+            model: None,
+            permission: None,
+            effort: None,
+            helpers: Default::default(),
+            images: Vec::new(),
+            cold_resume: None,
+        });
+        window.until(status_is(Status::Done));
+        let args = std::fs::read_to_string(harness.threads.join("../args")).expect("args");
+        args.lines().map(str::to_owned).collect()
+    };
+    let socket = |args: &[String]| {
+        args.windows(2)
+            .find(|w| w[0] == "--computer")
+            .map(|w| w[1].clone())
+    };
+    let on = run("\"computer\"", true);
+    let path = socket(&on).expect("--computer");
+    assert!(path.ends_with("cua-driver.sock"), "{path}");
+    assert!(
+        on.windows(2).any(|w| w == ["--allow", "computer(Notes)"]),
+        "{on:?}"
+    );
+    // Off by default, and never for a cedia that does not list `computer`.
+    assert!(socket(&run("\"computer\"", false)).is_none());
+    assert!(socket(&run("\"todo\"", true)).is_none());
+}
+
 #[test]
 fn a_thread_that_has_not_run_yet_has_nothing_to_review() {
     let harness = start("edit-and-check");

@@ -12,7 +12,7 @@ import { Emitter, Event } from '../../../../base/common/event.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { IPCServer, IServerChannel } from '../../../../base/parts/ipc/common/ipc.js';
 import { setAppIcon } from './appIcon.js';
-import { DaemonBuild, DaemonConnectionState, daemonGone, dialStartsDaemon, isOtherBuild } from '../common/daemon.js';
+import { DaemonBuild, DaemonConnectionState, daemonGone, dialStartsDaemon, mayTakeOver } from '../common/daemon.js';
 import { LineSplitter } from '../common/lines.js';
 
 /**
@@ -95,7 +95,8 @@ export class CedianDaemonChannel<TContext> extends Disposable implements IServer
 	 * The first line on each connection is the daemon's welcome. When it names another build than
 	 * the daemon beside this app, or none, the old daemon is stopped once per app launch: the
 	 * window's connections then close, and the first to retry starts this app's daemon, which takes
-	 * over the runs. A daemon found only on the PATH is not checked.
+	 * over the runs. A daemon found only on the PATH is not checked, and a build outside
+	 * /Applications never stops the installed app's daemon (`mayTakeOver`): it drives it as it is.
 	 */
 	private checkBuild(line: string): void {
 		if (this.handedOver) {
@@ -108,7 +109,7 @@ export class CedianDaemonChannel<TContext> extends Disposable implements IServer
 		} catch {
 			return;
 		}
-		if (!own || welcome?.kind !== 'welcome' || !isOtherBuild(welcome.build, own)) {
+		if (!own || welcome?.kind !== 'welcome' || !mayTakeOver(welcome.build, own)) {
 			return;
 		}
 		this.handedOver = true;
