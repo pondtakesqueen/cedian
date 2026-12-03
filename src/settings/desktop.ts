@@ -113,6 +113,10 @@ export function vscodeSettings(desktop: Desktop, systemDark: boolean): Record<st
     "workbench.editor.enablePreviewFromQuickOpen": false,
     "workbench.editor.enablePreviewFromCodeNavigation": false,
     "workbench.layoutControl.enabled": false,
+    // Shortcuts go by the key pressed, not the character the current input source types: with
+    // the Thai layout on, the comma key types a Thai letter, so Cmd+, (Settings), Cmd+. (Stop),
+    // Cmd+; and Cmd+/ matched nothing anywhere in the window (audit 2026-12-03).
+    "keyboard.dispatch": "keyCode",
     "workbench.colorCustomizations": {
       // Unkeyed, the appearance showing now: VS Code paints a placeholder theme of its own
       // until the base theme loads, and only these reach it (the keyed ones name a theme it

@@ -1148,6 +1148,35 @@ fn a_cedia_without_commands_is_not_asked() {
 }
 
 #[test]
+fn a_run_whose_output_was_cut_short_reopens_whole_from_cedias_files() {
+    let harness = start_with_env("edit-and-check", "", [("FAKE_CUT", "20".to_owned())]);
+    let mut window = Window::connect(&harness);
+    window.ask(Request::Prompt {
+        cwd: harness.cwd.clone(),
+        text: "make f.txt say good".into(),
+        thread: None,
+        worktree: false,
+        profile: None,
+        model: None,
+        permission: None,
+        effort: None,
+        helpers: Default::default(),
+        images: Vec::new(),
+        cold_resume: None,
+    });
+    let (live, _) = window.until(status_is(Status::Done));
+    assert_ne!(live, harness.blocks, "the cut should lose the end of the run");
+
+    let mut other = Window::connect(&harness);
+    other.ask(Request::Open {
+        cwd: harness.cwd.clone(),
+        thread: "t-00000001".into(),
+    });
+    let (view, seen) = other.until(|n| matches!(n, Notice::Caught { .. }));
+    assert_eq!(view, harness.blocks, "{seen:?}");
+}
+
+#[test]
 fn a_prompt_runs_and_a_second_window_rebuilds_it() {
     let harness = start("edit-and-check");
     let mut window = Window::connect(&harness);
