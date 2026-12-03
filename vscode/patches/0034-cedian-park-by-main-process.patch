@@ -1,0 +1,99 @@
+diff --git a/src/vs/platform/native/common/native.ts b/src/vs/platform/native/common/native.ts
+index 628bf73..3a34525 100644
+--- a/src/vs/platform/native/common/native.ts
++++ b/src/vs/platform/native/common/native.ts
+@@ -417,7 +417,7 @@ export interface ICommonNativeHostService {
+ 	closeWindow(options?: INativeHostOptions): Promise<void>;
+ 	showProjectTab(root: string, clickedAt: number, scrollLeft?: number): Promise<void>;
+ 	prewarmProjectTab(root: string): Promise<void>;
+-	parkProjectTab(): Promise<boolean>;
++	parkProjectTab(minHiddenMs: number): Promise<boolean>;
+ 	notifyProjectRestored(revealed: boolean): Promise<void>;
+ 	revealProjectDialog(): Promise<void>;
+ 	confirmProjectTabScroll(id: number): Promise<void>;
+diff --git a/src/vs/platform/native/electron-main/nativeHostMainService.ts b/src/vs/platform/native/electron-main/nativeHostMainService.ts
+index aef159a..083fe85 100644
+--- a/src/vs/platform/native/electron-main/nativeHostMainService.ts
++++ b/src/vs/platform/native/electron-main/nativeHostMainService.ts
+@@ -37,7 +37,7 @@ import { IPartsSplash } from '../../theme/common/themeService.js';
+ import { IThemeMainService } from '../../theme/electron-main/themeMainService.js';
+ import { defaultWindowState, ICodeWindow, LoadReason } from '../../window/electron-main/window.js';
+ import { IColorScheme, IOpenedAuxiliaryWindow, IOpenedMainWindow, IOpenEmptyWindowOptions, IOpenWindowOptions, IPoint, IRectangle, IWindowOpenable } from '../../window/common/window.js';
+-import { getNativeProjectWindow, isClosingProjectHost, isHostedProjectWindow, startProjectNavigation } from '../../windows/electron-main/cedianProjectWindow.js';
++import { getNativeProjectWindow, isClosingProjectHost, isHostedProjectWindow, projectHiddenSince, startProjectNavigation } from '../../windows/electron-main/cedianProjectWindow.js';
+ import { defaultBrowserWindowOptions, IWindowsMainService, OpenContext } from '../../windows/electron-main/windows.js';
+ import { isSingleFolderWorkspaceIdentifier, isWorkspaceIdentifier, toWorkspaceIdentifier } from '../../workspace/common/workspace.js';
+ import { IWorkspacesManagementMainService } from '../../workspaces/electron-main/workspacesManagementMainService.js';
+@@ -1287,13 +1287,19 @@ export class NativeHostMainService extends Disposable implements INativeHostMain
+ 	/**
+ 	 * Closes a hidden project's workbench to give its memory back; its tab stays, and the next
+ 	 * click (or hover) opens it again. The workbench asks for this itself (Cedian's park
+-	 * contribution) once it has been hidden a while with nothing to lose: no unsaved file, no
+-	 * terminal. False for the selected project, even with the app hidden, and while quitting.
++	 * contribution) while it has nothing to lose: no unsaved file, no terminal. Only one that has
++	 * not been the selected project for minHiddenMs closes, timed here, since a hidden page can
++	 * still report itself visible. False for the selected project, even with the app hidden, and
++	 * while quitting.
+ 	 */
+-	async parkProjectTab(windowId: number | undefined): Promise<boolean> {
++	async parkProjectTab(windowId: number | undefined, minHiddenMs: number): Promise<boolean> {
+ 		return this.projectTabs.queue(async () => {
+ 			const window = this.codeWindowById(windowId);
+-			if (!isMacintosh || !window?.win || window.win.isDestroyed() || !isHostedProjectWindow(window.win) || window.win.getOpacity() > 0 || isClosingProjectHost(window.win) || this.lifecycleMainService.quitRequested) {
++			if (!isMacintosh || !window?.win || window.win.isDestroyed() || !isHostedProjectWindow(window.win) || isClosingProjectHost(window.win) || this.lifecycleMainService.quitRequested) {
++				return false;
++			}
++			const hiddenSince = projectHiddenSince(window.win);
++			if (hiddenSince === undefined || Date.now() - hiddenSince < minHiddenMs) {
+ 				return false;
+ 			}
+ 			this.forgetPrewarmedProject(window);
+diff --git a/src/vs/platform/windows/electron-main/cedianProjectWindow.ts b/src/vs/platform/windows/electron-main/cedianProjectWindow.ts
+index cfbdacc..12d0966 100644
+--- a/src/vs/platform/windows/electron-main/cedianProjectWindow.ts
++++ b/src/vs/platform/windows/electron-main/cedianProjectWindow.ts
+@@ -15,6 +15,8 @@ interface ProjectWindow {
+ 	title: string;
+ 	documentEdited: boolean;
+ 	representedFilename: string;
++	/** When it last stopped being the selected project (or was created behind it). */
++	hiddenSince: number;
+ }
+ 
+ interface ProjectHost {
+@@ -67,6 +69,16 @@ export function getActiveProjectWindow(hostId: number): BrowserWindow | undefine
+ 	return projectHost?.window.id === hostId ? projectHost.active?.window : undefined;
+ }
+ 
++/**
++ * When a hosted project last stopped being the selected one; undefined for the selected one, even
++ * with the app hidden. The main process knows this, where a hidden workbench's page can still
++ * report itself visible (Cedian's park contribution, patch 0034).
++ */
++export function projectHiddenSince(window: BrowserWindow): number | undefined {
++	const project = byContents.get(window.webContents);
++	return project && byWindow.get(window)?.active !== project ? project.hiddenSince : undefined;
++}
++
+ export function getFocusedProjectWindow(): BrowserWindow | undefined {
+ 	const host = projectHost;
+ 	return host?.window.isFocused() ? host.active?.window : undefined;
+@@ -98,6 +110,9 @@ function focusProject(host: ProjectHost, project: ProjectWindow): void {
+ 	const wasFocused = host.window.isFocused();
+ 	if (previous !== project) {
+ 		host.active = project;
++		if (previous) {
++			previous.hiddenSince = Date.now();
++		}
+ 		// Detach inactive views from the native tree so VoiceOver and input
+ 		// can only reach the selected workbench. Their contents stay live.
+ 		host.window.contentView.addChildView(project.container);
+@@ -179,7 +194,7 @@ export function createProjectWindow(options: BrowserWindowConstructorOptions, on
+ 		view.setBackgroundColor(background);
+ 	}
+ 	container.addChildView(view);
+-	const project = { events, container, view, hasSplash: !!splashColor, title: options.title ?? app.getName(), documentEdited: false, representedFilename: '' } as ProjectWindow;
++	const project = { events, container, view, hasSplash: !!splashColor, title: options.title ?? app.getName(), documentEdited: false, representedFilename: '', hiddenSince: Date.now() } as ProjectWindow;
+ 	const destroy = () => {
+ 		if (!contents.isDestroyed()) {
+ 			contents.close();
