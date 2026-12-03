@@ -71,6 +71,8 @@ function bundle() {
       pane.gitFetching = false;
       listener({ kind: "git", thread: "t-1", state: { Ok: { branch: "fix/safari-export", base: "origin/main", ahead: 3, behind: 1, upstream: "origin/fix/safari-export", unpushed: 1, changed: 2 } } });
       pane.gitOpen = true;
+      // The Git card's menu open too (its one button's chevron, after Synara's git control).
+      pane.gitMore = true;
       const view = { number: 128, url: "https://github.com/o/r/pull/128", title: "Fix Safari export: revoke the blob URL after the download starts", body: "Safari revoked the URL before the download began.", state: "open", draft: false, author: "pongsathon", mine: true, head: "fix/safari-export", base: "main", additions: 55, deletions: 5, commits: 3, changed_files: 3, conflict: false, behind: true,
         review_decision: "review_required", reviewers: [{ login: "mali", state: "commented" }, { login: "kit", state: null }], labels: ["bug", "safari"], closes: [91],
         checks: [{ name: "typescript", state: "passed", url: "u", run: "1" }, { name: "rust", state: "pending", url: "u", run: "2" }, { name: "e2e (webkit)", state: "failed", url: "u", run: "3" }],

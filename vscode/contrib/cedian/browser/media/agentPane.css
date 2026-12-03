@@ -112,8 +112,9 @@
 .cedian-agent-pane .tag, .cedian-settings .tag { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; padding: 0 6px; border-radius: 8px; background: var(--cedian-raised); color: var(--cedian-text-muted); }
 .cedian-agent-pane .btn, .cedian-settings .btn, .cedian-settings .tab { font: inherit; font-size: 12px; color: var(--cedian-text); background: var(--cedian-raised); border: 1px solid var(--cedian-line); border-radius: 8px; padding: 2px 10px; cursor: pointer; }
 .cedian-agent-pane .btn:hover, .cedian-settings .btn:hover { background: var(--cedian-hover); }
-/* A fill under text takes accent.text with the app colour on it: lime with ink in dark, black with near white in light. */
+/* A fill under text takes accent.fill with accent.on on it: a dim lime with lime text in dark (after Synara's dark theme), dark green with white in light. */
 .cedian-agent-pane .btn.primary, .cedian-settings .tab.on { background: var(--cedian-accent-fill); color: var(--cedian-accent-on); border-color: transparent; }
+.cedian-agent-pane .btn.primary:hover:not(:disabled) { background: var(--cedian-accent-fill-hover); }
 .cedian-agent-pane .btn.danger, .cedian-settings .btn.danger { color: var(--cedian-failed); }
 .cedian-agent-pane .btn.small { padding: 0 6px; }
 .cedian-agent-pane .comments .comment-resolved { opacity: 0.6; }
@@ -521,3 +522,19 @@
 .cedian-agent-pane > .head .picker:focus-within { background: var(--cedian-sel); }
 .cedian-agent-pane > .head .picker .threads:focus-visible { outline: none; }
 .cedian-agent-pane > .head .r1 > .picker { margin-right: auto; }
+/* The Git card's one button and its chevron as one split control, after Synara's git control
+   (github.com/Emanuele-web04/synara, MIT): the next step filled, the rest in a menu under it. A step
+   that cannot run now is the same control, quiet, with why beside it. */
+.cedian-agent-pane .card.git .row.quick { gap: 0; align-items: center; flex-wrap: wrap; }
+.cedian-agent-pane .card.git .quick-main { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.cedian-agent-pane .card.git .quick-main:only-child, .cedian-agent-pane .card.git .quick-main:not(:has(+ .quick-more)) { border-radius: 8px; }
+.cedian-agent-pane .card.git .quick-main:disabled { background: var(--cedian-raised); color: var(--cedian-text-muted); cursor: default; }
+.cedian-agent-pane .card.git .quick-more { width: 24px; padding: 0; display: grid; place-items: center; margin-left: 1px; border-top-left-radius: 0; border-bottom-left-radius: 0; background: var(--cedian-accent-fill); color: var(--cedian-accent-on); border-color: transparent; }
+.cedian-agent-pane .card.git .quick-main:disabled + .quick-more { background: var(--cedian-raised); color: var(--cedian-text-muted); }
+.cedian-agent-pane .card.git .quick-more { align-self: stretch; }
+.cedian-agent-pane .card.git .quick-more svg.i-chevron { width: 12px; height: 12px; color: inherit; }
+.cedian-agent-pane .card.git .quick-more[aria-expanded="true"] svg { transform: rotate(180deg); }
+.cedian-agent-pane .card.git .row.quick > span.small { margin-left: 8px; min-width: 0; }
+.cedian-agent-pane .card.git .quick-menu { margin-top: 6px; display: flex; flex-direction: column; align-items: stretch; gap: 1px; padding: 4px; border-radius: 10px; background: var(--cedian-raised); box-shadow: inset 0 0 0 1px var(--cedian-line); width: max-content; max-width: 100%; }
+.cedian-agent-pane .card.git .quick-menu .menu-item { text-align: start; background: transparent; border-color: transparent; border-radius: 6px; padding: 3px 10px; }
+.cedian-agent-pane .card.git .quick-menu .menu-item:hover, .cedian-agent-pane .card.git .quick-menu .menu-item:focus-visible { background: var(--cedian-sel); }

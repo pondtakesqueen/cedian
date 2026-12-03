@@ -11,7 +11,7 @@ import { summarize } from "../review/original.js";
 import { byFile, commentCount, findingCount, goesNext, openFindings, removeComment, resolveComment, reviewed, sendComments, setComments, stateLabel, stateOf, walkSteps } from "../review/notes.js";
 import { allowProject, answer, askCard, projectChanges, todoCard } from "./cards.js";
 import { contextMeter, meterLabel, ringDash } from "./context-meter.js";
-import { ACTION_BUSY, ACTION_LABEL, branchLine, gitActions, pendingLine } from "./git.js";
+import { branchLine, MORE_LABEL, moreActions, pendingLine, quickAction, type QuickAction, type QuickContext } from "./git.js";
 import { newPrUi, prBlock, type PrUi } from "./pr-block.js";
 import { firstTab, prListCard, type PrListTab } from "./pr-list.js";
 import { filterOf, issuesCard, issueTask, newIssuesUi, type IssuesUi } from "./issues.js";
@@ -189,6 +189,8 @@ export class AgentPane {
   private git?: GitState | string;
   private gitOpen = false;
   private gitBusy?: GitAction;
+  /** The Git card's menu under its one button is open. */
+  private gitMore = false;
   /** A fetch the card asked for has not answered yet. */
   private gitFetching = false;
   /** The open thread's pull request for the PR block: none yet, none at all, or why not. */
@@ -461,6 +463,7 @@ export class AgentPane {
     this.wire.request({ op: "open", cwd: this.host.cwd, thread: id });
     this.git = undefined;
     this.gitOpen = false;
+    this.gitMore = false;
     this.gitBusy = undefined;
     this.gitFetching = false;
     this.pr = undefined;
@@ -1966,37 +1969,68 @@ export class AgentPane {
     if (git.rebasing) card.append(el(d, "div", "small warn", "A rebase stopped part way here. Finish or abort it in Source Control before the next run."));
     if (this.gitFetching) card.append(el(d, "div", "small m", "Fetching from origin…"));
     else if (git.fetch_error) card.append(el(d, "div", "small warn", `Couldn't fetch, so these counts may be old: ${git.fetch_error}`));
-    const row = el(d, "div", "row");
-    for (const action of git.rebasing ? [] : gitActions(git)) {
-      const b = button(d, this.gitBusy === action ? ACTION_BUSY[action] : ACTION_LABEL[action], () => {
-        this.gitBusy = action;
-        this.wire.request({ op: "git_action", cwd: this.host.cwd, thread, action });
-        this.render();
-      }, "btn small");
-      if (this.gitBusy) {
-        b.disabled = true;
-        if (this.gitBusy === action) b.setAttribute("aria-busy", "true");
-      }
-      row.append(b);
-    }
-    if (this.host.openSourceControl) row.append(button(d, "Source Control", () => this.host.openSourceControl!(this.cwd), "btn small"));
-    // Commit as the receipt does (`cedia commit` drafts the message), from where git says what is uncommitted.
-    // The commit card under the turn offers it already when it shows: one Commit on screen.
-    if (git.changed > 0 && this.ship.commit.step === "idle" && !isRunning(this.state) && this.can("commit") && !this.shipShown()) {
-      row.append(button(d, "Commit", () => {
-        const r = startCommit(this.ship, this.cwd, thread);
+    // One button for the next step, after Synara's git control, and the rest under its chevron.
+    const prOpen = this.state.info?.pr?.state === "open" ? this.state.info.pr : undefined;
+    const ctx: QuickContext = {
+      ...(this.gitBusy ? { busy: this.gitBusy } : {}),
+      // Commit as the receipt does (`cedia commit` drafts the message). The commit card under the
+      // turn offers it already when it shows: one Commit on screen.
+      canCommit: this.ship.commit.step === "idle" && !isRunning(this.state) && this.can("commit") && !this.shipShown(),
+      canPr: this.can("pr") && this.ship.pr.step === "idle" && !isRunning(this.state),
+      hasPr: Boolean(prOpen),
+    };
+    const run = (kind: Exclude<QuickAction["kind"], "hint">) => {
+      this.gitMore = false;
+      if (kind === "pull" || kind === "push") {
+        this.gitBusy = kind;
+        this.wire.request({ op: "git_action", cwd: this.host.cwd, thread, action: kind });
+      } else if (kind === "commit" || kind === "pr") {
+        const r = kind === "commit" ? startCommit(this.ship, this.cwd, thread) : startPr(this.ship, this.cwd, thread);
         this.ship = r.ship;
-        if (r.request) this.wire.request(r.request);
-        this.render();
-      }, "btn small primary"));
+        this.wire.request(r.request);
+      } else if (prOpen) {
+        this.host.openUrl(prOpen.url);
+      }
+      this.render();
+    };
+    const primary = quickAction(git, ctx);
+    const more = moreActions(git, ctx, primary);
+    const row = el(d, "div", "row quick");
+    const main = button(d, primary.label, () => {
+      if (primary.kind !== "hint") run(primary.kind);
+    }, "btn small primary quick-main");
+    if (primary.kind === "hint") {
+      main.disabled = true;
+      main.title = primary.hint;
+      if (this.gitBusy) main.setAttribute("aria-busy", "true");
     }
-    if (row.childElementCount) card.append(row);
+    row.append(main);
+    if (more.length || this.host.openSourceControl) {
+      const chevron = button(d, "", () => {
+        this.gitMore = !this.gitMore;
+        this.render();
+      }, "btn small quick-more");
+      chevron.append(icon(d, "chevron"));
+      chevron.setAttribute("aria-label", "More git actions");
+      chevron.setAttribute("aria-expanded", String(this.gitMore));
+      row.append(chevron);
+    }
+    if (primary.kind === "hint" && !this.gitBusy) row.append(el(d, "span", "small m", primary.hint));
+    card.append(row);
+    if (this.gitMore) {
+      const menu = el(d, "div", "quick-menu");
+      menu.setAttribute("role", "menu");
+      for (const kind of more) menu.append(button(d, MORE_LABEL[kind], () => run(kind), "btn small menu-item"));
+      if (this.host.openSourceControl) menu.append(button(d, "Source Control", () => this.host.openSourceControl!(this.cwd), "btn small menu-item"));
+      for (const item of Array.from(menu.children)) item.setAttribute("role", "menuitem");
+      card.append(menu);
+    }
     return card;
   }
 
   /** The commit card shows: the thread at rest with files to review, or a commit under way. */
   private shipShown(): boolean {
-    return Boolean(this.state.thread && !isRunning(this.state) && ((this.state.review && this.state.review.files.length > 0) || this.ship.commit.step !== "idle"));
+    return Boolean(this.state.thread && !isRunning(this.state) && ((this.state.review && this.state.review.files.length > 0) || this.ship.commit.step !== "idle" || this.ship.pr.step !== "idle"));
   }
 
   private shipCard(): HTMLElement {
