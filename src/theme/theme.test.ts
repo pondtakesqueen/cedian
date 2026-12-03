@@ -50,6 +50,10 @@ describe("Warm & Lime", () => {
     }
   });
 
+  it("sets no window selection colour, which restyles whole subtrees on every focus change", () => {
+    for (const appearance of ["dark", "light"] as const) expect(workbenchColors(appearance)).not.toHaveProperty("selection.background");
+  });
+
   it("names a --cedian-* property for every token", () => {
     const vars = cssVars("dark");
     expect(Object.keys(vars)).toHaveLength(Object.keys(TOKENS.dark).length);

@@ -29,7 +29,10 @@ export function workbenchColors(appearance: Appearance): Record<string, string> 
     disabledForeground: t["text.faint"],
     errorForeground: t.failed,
     "icon.foreground": t["text.muted"],
-    "selection.background": alpha(t.working, 28),
+    // No "selection.background": VS Code turns it into `.monaco-workbench ::selection`, which
+    // Chromium's highlight inheritance makes every element's style depend on, so each focus change
+    // restyled whole subtrees (an editor tab switch did 5x VS Code's style work, 2026-12-03). Text
+    // selected outside the editor takes the Mac's highlight colour; the editor keeps its own.
     "widget.border": t.line,
     "widget.shadow": clear,
     "sash.hoverBorder": t.accent,
