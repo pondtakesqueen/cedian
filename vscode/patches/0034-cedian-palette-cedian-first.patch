@@ -1,0 +1,19 @@
+diff --git a/src/vs/platform/quickinput/browser/commandsQuickAccess.ts b/src/vs/platform/quickinput/browser/commandsQuickAccess.ts
+index b50a143..524544d 100644
+--- a/src/vs/platform/quickinput/browser/commandsQuickAccess.ts
++++ b/src/vs/platform/quickinput/browser/commandsQuickAccess.ts
+@@ -196,6 +196,14 @@ export abstract class AbstractCommandsQuickAccessProvider extends PickerQuickAcc
+ 				}
+ 			}
+ 
++			// Cedian: its own commands come before VS Code's, after what was used recently: the
++			// palette opened on Accounts and breakpoints, with Cedian's below the fold (audit 2026-12-03).
++			const isCedianA = commandPickA.commandId.startsWith('cedian.');
++			const isCedianB = commandPickB.commandId.startsWith('cedian.');
++			if (isCedianA !== isCedianB) {
++				return isCedianA ? -1 : 1;
++			}
++
+ 			// if one is Developer and the other isn't, put non-Developer first
+ 			const isDeveloperA = commandPickA.commandCategory === Categories.Developer.value;
+ 			const isDeveloperB = commandPickB.commandCategory === Categories.Developer.value;
