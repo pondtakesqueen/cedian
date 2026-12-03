@@ -84,8 +84,6 @@ export class CedianProjectTabs extends Disposable implements IWorkbenchContribut
 	private row?: HTMLElement;
 	private list?: HTMLElement;
 	private readonly watched = new Set<string>();
-	/** Projects this window has asked to load ahead of a click; each is asked once. */
-	private readonly prewarmed = new Set<string>();
 	private prewarmTimer?: ReturnType<typeof setTimeout>;
 	private readonly wire: ReturnType<typeof CedianPanes.wire>;
 	/** What the last window drew, until the daemon has said what this one draws. */
@@ -244,12 +242,12 @@ export class CedianProjectTabs extends Disposable implements IWorkbenchContribut
 	private prewarm(root: string): void {
 		clearTimeout(this.prewarmTimer);
 		this.prewarmTimer = undefined;
-		if (this.closing || this.prewarmed.has(root)) {
+		if (this.closing) {
 			return;
 		}
-		this.prewarmed.add(root);
-		// A failed prewarm leaves the click to open the project and report what is wrong.
-		this.commands.executeCommand('cedian.prewarmProject', root).catch(() => this.prewarmed.delete(root));
+		// Each hover asks again: one the main process closed after its wait (0032) loads anew, and a
+		// loaded one only restarts that wait. A failed prewarm leaves the click to report the error.
+		this.commands.executeCommand('cedian.prewarmProject', root).catch(() => { });
 	}
 
 	/** Keep the closing project available for confirmation dialogs. */
@@ -259,7 +257,6 @@ export class CedianProjectTabs extends Disposable implements IWorkbenchContribut
 			return;
 		}
 		this.closing = true;
-		this.prewarmed.delete(tab.root);
 		const original = this.projects();
 		try {
 			this.writeProjects(withoutProject(this.projects(), tab.root));

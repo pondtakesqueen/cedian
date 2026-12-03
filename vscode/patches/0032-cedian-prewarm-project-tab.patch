@@ -11,10 +11,38 @@ index 884739c0..71c65b12 100644
  	revealProjectDialog(): Promise<void>;
  	confirmProjectTabScroll(id: number): Promise<void>;
 diff --git a/src/vs/platform/native/electron-main/nativeHostMainService.ts b/src/vs/platform/native/electron-main/nativeHostMainService.ts
-index 361cb463..bf07a93e 100644
+index 361cb463..ae049b00 100644
 --- a/src/vs/platform/native/electron-main/nativeHostMainService.ts
 +++ b/src/vs/platform/native/electron-main/nativeHostMainService.ts
-@@ -1225,6 +1225,29 @@ export class NativeHostMainService extends Disposable implements INativeHostMain
+@@ -61,12 +61,17 @@ import { IApplicationStorageMainService } from '../../storage/electron-main/stor
+ export interface INativeHostMainService extends AddFirstParameterToFunctions<ICommonNativeHostService, Promise<unknown> /* only methods, not events */, number | undefined /* window ID */> { }
+ 
+ export const INativeHostMainService = createDecorator<INativeHostMainService>('nativeHostMainService');
++/** How long a workbench opened by a hover waits for its click before it closes again. */
++const PREWARM_KEEP_MS = 20_000;
++
+ export class NativeHostMainService extends Disposable implements INativeHostMainService {
+ 
+ 	declare readonly _serviceBrand: undefined;
+ 
+ 	// Serialize changes to the single visible project frame.
+ 	private readonly projectTabs = new Sequencer();
++	/** Workbenches a hover opened that no click has shown yet, each with when it closes again. */
++	private readonly prewarmedProjects = new Map<ICodeWindow, ReturnType<typeof setTimeout>>();
+ 	private projectTabScrollId = 0;
+ 	private pendingProjectTabScroll?: { windowId: number; id: number; done: DeferredPromise<void> };
+ 	private readonly gpuCompositingState: GPUCompositingState;
+@@ -1209,6 +1214,9 @@ export class NativeHostMainService extends Disposable implements INativeHostMain
+ 			}
+ 			const folder = this.projectTabFolder(root);
+ 			const existing = this.projectTabWindow(folder);
++			if (existing) {
++				this.forgetPrewarmedProject(existing);
++			}
+ 			if (existing?.win) {
+ 				const opening = !existing.isReady;
+ 				if (opening) {
+@@ -1225,6 +1233,57 @@ export class NativeHostMainService extends Disposable implements INativeHostMain
  		});
  	}
  
@@ -32,13 +60,41 @@ index 361cb463..bf07a93e 100644
 +			const folder = this.projectTabFolder(root);
 +			const existing = this.projectTabWindow(folder);
 +			if (existing?.win) {
-+				if (!existing.isReady && isHostedProjectWindow(existing.win)) {
++				if (this.prewarmedProjects.has(existing)) {
++					this.expirePrewarmedProject(existing);
++				} else if (!existing.isReady && isHostedProjectWindow(existing.win)) {
 +					startProjectNavigation(existing.win);
 +				}
 +				return;
 +			}
-+			await this.openProjectTabWindow(folder, source);
++			const opened = await this.openProjectTabWindow(folder, source);
++			Event.once(opened.onDidDestroy)(() => this.forgetPrewarmedProject(opened));
++			this.expirePrewarmedProject(opened);
 +		});
++	}
++
++	/**
++	 * A workbench only hovered closes again after PREWARM_KEEP_MS without a click, so the
++	 * project is not left loaded (or restored at the next launch) for a pointer that passed by.
++	 */
++	private expirePrewarmedProject(window: ICodeWindow): void {
++		clearTimeout(this.prewarmedProjects.get(window));
++		this.prewarmedProjects.set(window, setTimeout(() => {
++			void this.projectTabs.queue(async () => {
++				if (!this.prewarmedProjects.has(window)) {
++					return;
++				}
++				this.forgetPrewarmedProject(window);
++				if (window.win && !window.win.isDestroyed() && !window.win.isVisible() && !isClosingProjectHost(window.win)) {
++					await this.lifecycleMainService.close(window);
++				}
++			}).catch(error => this.logService.error('Cedian could not close a project loaded on hover', error));
++		}, PREWARM_KEEP_MS));
++	}
++
++	private forgetPrewarmedProject(window: ICodeWindow): void {
++		clearTimeout(this.prewarmedProjects.get(window));
++		this.prewarmedProjects.delete(window);
 +	}
 +
  	private async openProjectTabWindow(folder: URI, source: ICodeWindow): Promise<ICodeWindow> {
