@@ -93,6 +93,9 @@ const VIDEO_TYPES = ["video/mp4", "video/quicktime", "video/webm", "video/x-matr
 /** A daemon answer's value, or its error, which the cards show in its place. */
 const either = <T, E>(r: { Ok: T } | { Err: E }): T | E => ("Ok" in r ? r.Ok : r.Err);
 
+/** What a new, empty thread offers to start with: each fills the composer, none sends. */
+export const STARTERS = ["Explain this repo", "Review my changes", "Find and fix a failing test"] as const;
+
 /**
  * The model picker's options, each model once. cedia's default stands in its own place with the
  * value "" (no choice: cedia's default), not as a second row on top; a label two providers share
@@ -1374,6 +1377,19 @@ export class AgentPane {
     if (!this.state.thread) {
       const hint = this.chat ? "Project chat: say what you want done, and the coordinator splits it up and opens a thread for each part" : "New thread: type what you want done below";
       parts.push(el(d, "div", "empty", this.state.preparing ?? hint));
+      // A few ways to start, so a new thread is more than one line in a blank pane (audit 2026-12-03).
+      // Each fills the composer and leaves the sending to the person.
+      if (!this.chat && !this.state.preparing && isEmpty(this.draft)) {
+        const starters = el(d, "div", "starters");
+        for (const text of STARTERS) {
+          starters.append(button(d, text, () => {
+            this.input.value = text;
+            this.input.dispatchEvent(new Event("input", { bubbles: true }));
+            this.input.focus();
+          }, "starter"));
+        }
+        parts.push(starters);
+      }
     } else {
       parts.push(this.itemsView.update(items(visibleBlocks(withoutTriage(this.state.view.blocks as Block[]), this.viewMode))));
       if (!this.state.caught) parts.push(el(d, "div", "small loading", "Loading thread…"));
@@ -2167,6 +2183,10 @@ export class AgentPane {
       s.dataset.chip = "model";
       s.title = `Model (${this.keyOf("cedian.modelMenu")})`;
       const modelPill = this.pill(s, "model", "model");
+      // The chip names the model alone. A provider it shares the label with ("· opencode-go") is
+      // in its hover and the picker: the chip cut it to "opencod…" (audit 2026-12-03).
+      const chosen = s.selectedOptions[0];
+      if (chosen?.textContent?.includes(" · ")) chosen.textContent = chosen.textContent.slice(0, chosen.textContent.indexOf(" · "));
       // The chip opens the model picker; the selects inside stay for the keys and the tests.
       modelPill.addEventListener("click", (ev) => {
         ev.preventDefault();

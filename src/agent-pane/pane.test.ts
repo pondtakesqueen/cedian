@@ -2,7 +2,7 @@
 // The live pane against a fake daemon: what it asks for, and what it draws from the answers.
 import { describe, expect, it } from "vitest";
 import type { Notice, Request, Review, ThreadInfo } from "../protocol/wire";
-import { AgentPane, CHAT, threadList, threadSearch, type PaneHost } from "./pane";
+import { AgentPane, CHAT, modelOptions, STARTERS, threadList, threadSearch, type PaneHost } from "./pane";
 
 function setup(over: Partial<PaneHost> = {}) {
   const sent: Request[] = [];
@@ -34,6 +34,15 @@ const buttons = (root: HTMLElement, text: string) => [...root.querySelectorAll("
 const labelled = (root: HTMLElement, name: string) => [...root.querySelectorAll("button")].filter((b) => b.getAttribute("aria-label") === name);
 
 describe("agent pane", () => {
+  it("offers a new thread a few ways to start, each filling the composer without sending", () => {
+    const { pane, sent } = setup();
+    const starters = [...pane.root.querySelectorAll<HTMLButtonElement>(".starters .starter")];
+    expect(starters.map((b) => b.textContent)).toEqual([...STARTERS]);
+    starters[1]!.click();
+    expect(pane.root.querySelector("textarea")!.value).toBe("Review my changes");
+    expect(sent.filter((r) => r.op === "prompt" || r.op === "send")).toEqual([]);
+  });
+
   it("coalesces text notices into one DOM mutation per frame", async () => {
     const { pane, emit } = setup();
     pane.openThread("t-1");
@@ -1063,10 +1072,16 @@ describe("agent pane header and composer", () => {
     const model = pane.root.querySelector<HTMLSelectElement>('select[data-chip="model"]')!;
     expect([...model.options].map((o) => [o.value, o.textContent])).toEqual([
       ["anthropic/claude-opus-5-5", "Claude Opus 5.5"],
-      ["", "Claude Haiku 5.5 · anthropic"],
+      // The chosen one is the chip's text: the model alone, its provider in the hover.
+      ["", "Claude Haiku 5.5"],
       ["opencode-go/claude-haiku-5-5", "Claude Haiku 5.5 · opencode-go"],
     ]);
     expect(model.value).toBe("");
+    expect(model.closest(".pill")?.getAttribute("title")).toContain("Claude Haiku 5.5 · anthropic");
+    expect(modelOptions({ default: "anthropic/claude-haiku-5-5", models: [
+      { ...haiku, ref: "anthropic/claude-haiku-5-5", provider: "anthropic" },
+      { ...haiku, ref: "opencode-go/claude-haiku-5-5", provider: "opencode-go" },
+    ], modes: [] }, "")[0]?.label).toBe("Claude Haiku 5.5 · anthropic");
     const effort = pane.root.querySelector<HTMLSelectElement>('select[data-chip="effort"]')!;
     expect([...effort.options].map((o) => [o.value, o.textContent])).toEqual([["low", "low"], ["", "medium"], ["high", "high"]]);
     expect(effort.value).toBe("");

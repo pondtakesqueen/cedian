@@ -26,5 +26,8 @@
 .cedian-thread-list .dot.st-working, .cedian-thread-list .dot.st-queued { background: var(--cedian-working); }
 .cedian-thread-list .dot.st-asking { background: transparent; box-shadow: inset 0 0 0 2px var(--cedian-accent); }
 .cedian-thread-list .dot.st-failed { background: var(--cedian-failed); }
-.cedian-thread-list .dot.st-done, .cedian-thread-list .dot.st-stopped { background: transparent; box-shadow: inset 0 0 0 1.5px var(--cedian-text-muted); }
-.cedian-thread-list .empty { padding: 24px 16px; color: var(--cedian-text-muted); text-align: center; }
+/* Done is the header's dot (agentPane.css .dot.st-done): one state, one glyph (audit 2026-12-03). */
+.cedian-thread-list .dot.st-done { background: var(--cedian-accent); }
+.cedian-thread-list .dot.st-stopped { background: transparent; box-shadow: inset 0 0 0 1.5px var(--cedian-text-muted); }
+.cedian-thread-list .empty { padding: 24px 16px; color: var(--cedian-text-muted); text-align: center; text-wrap: balance; }
+.cedian-thread-list .empty .action { white-space: nowrap; color: var(--cedian-text); }

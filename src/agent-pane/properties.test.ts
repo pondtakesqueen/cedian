@@ -55,7 +55,7 @@ describe("answer markdown, every input", () => {
     box.append(...markdown(document, text));
     for (const e of box.querySelectorAll("*")) {
       expect(ALLOWED.has(e.tagName), `${e.tagName} from ${JSON.stringify(text)}`).toBe(true);
-      for (const attr of e.getAttributeNames()) expect(["href", "title", "class", "type", "aria-label", "start", "style", "data-lang"]).toContain(attr);
+      for (const attr of e.getAttributeNames()) expect(["href", "title", "class", "type", "aria-label", "start", "style", "data-lang", "aria-pressed"]).toContain(attr);
       if (e.tagName === "A") expect(safeUrl(e.getAttribute("href")!)).toBe(e.getAttribute("href"));
     }
   };
