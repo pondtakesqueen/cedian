@@ -12,6 +12,7 @@ import { Emitter, Event } from '../../../../base/common/event.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { IPCServer, IServerChannel } from '../../../../base/parts/ipc/common/ipc.js';
 import { setAppIcon } from './appIcon.js';
+import { ComputerDriver } from './computerDriver.js';
 import { DaemonBuild, DaemonConnectionState, daemonGone, dialStartsDaemon, mayTakeOver } from '../common/daemon.js';
 import { LineSplitter } from '../common/lines.js';
 
@@ -29,6 +30,8 @@ export class CedianDaemonChannel<TContext> extends Disposable implements IServer
 	/** The daemon this app started; another is started only once it has exited. */
 	private child: ChildProcess | undefined;
 	private handedOver = false;
+	/** cua-driver for computer use: the app starts it, so macOS asks for Cedian's grants alone. */
+	private readonly computer = this._register(new ComputerDriver(dirname(socketPath())));
 
 	constructor(ipcServer: IPCServer<TContext>) {
 		super();
@@ -50,7 +53,7 @@ export class CedianDaemonChannel<TContext> extends Disposable implements IServer
 	async call<T>(ctx: TContext, command: string, arg?: unknown): Promise<T> {
 		const connection = this.connection(ctx);
 		switch (command) {
-			case 'connect': connection.open(); return connection.state as T;
+			case 'connect': this.computer.check(); connection.open(); return connection.state as T;
 			case 'send': connection.send(String(arg)); return undefined as T;
 			case 'appIcon': setAppIcon(arg); return undefined as T;
 		}
