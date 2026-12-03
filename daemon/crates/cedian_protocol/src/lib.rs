@@ -24,7 +24,7 @@ pub fn fixtures_dir() -> std::path::PathBuf {
 mod tests {
     #[test]
     fn the_schema_hash_is_cedias() {
-        // `cedia --version --json` at 427c712 prints protocol 1316efcb080b5863.
+        // `cedia --version --json` at c013d94 prints protocol 1316efcb080b5863.
         assert_eq!(super::PROTOCOL_HASH, "1316efcb080b5863");
     }
 }

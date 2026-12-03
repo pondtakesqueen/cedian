@@ -2678,18 +2678,16 @@ fn creator_mode_gives_a_run_creator_on_only_when_the_owner_turned_it_on_and_cedi
 #[cfg(unix)]
 #[test]
 fn computer_use_hands_a_run_the_driver_socket_only_when_turned_on_and_cedia_can() {
-    use std::os::unix::fs::PermissionsExt;
     let run = |caps: &str, enabled: bool| -> Vec<String> {
         let harness = start_with("edit-and-check", caps);
         std::fs::create_dir_all(&harness.home).expect("home");
-        // A fake cua-driver: makes its socket path and waits on stdin, as the real one does.
-        let driver = harness.home.join("cua-driver");
-        std::fs::write(&driver, "#!/bin/sh\ntouch \"$4\"\nexec cat >/dev/null\n").expect("driver");
-        std::fs::set_permissions(&driver, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        // The app's cua-driver, listening beside the daemon's socket.
+        let driver = harness.socket.with_file_name("cua-driver.sock");
+        let _listener = std::os::unix::net::UnixListener::bind(&driver).expect("driver socket");
         std::fs::write(
             harness.home.join("settings.json"),
             serde_json::json!({ "desktop": { "computer": {
-                "enabled": enabled, "apps": ["Notes"], "driver": driver,
+                "enabled": enabled, "apps": ["Notes"],
             } } })
             .to_string(),
         )

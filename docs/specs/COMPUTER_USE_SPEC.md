@@ -75,13 +75,12 @@ Enable cedia to control local macOS apps when no API, MCP tool, or deterministic
 - no proprietary/FSL code in core
 
 ## 10. How it is wired (2026-12-03)
-- The driver is cua-driver 0.28.2 (trycua/cua, MIT), run as `cua-driver serve --embedded --socket <state>/cua-driver.sock`. Its stdin is a pipe it watches, so it exits with the daemon.
-- The daemon starts one driver for the first run that needs it (`daemon/crates/cedian_daemon/src/computer.rs`). It hands each run `--computer <socket>`, plus `--allow computer(<app>)` for each approved app.
+- The driver is cua-driver 0.28.2 (trycua/cua, MIT), run as `cua-driver serve --embedded --socket <state>/cua-driver.sock`. Its stdin is a pipe it watches, so it exits with the app.
+- The app starts it, not the daemon (the owner's choice, 2026-12-03, as Synara does). macOS then asks for Cedian's Accessibility and Screen Recording grants alone, and lists no separate daemon. The cost: computer use works only while the app is open. The app checks the setting each time a window connects (`vscode/contrib/cedian/electron-main/computerDriver.ts`).
+- The daemon hands a run `--computer <socket>` when a driver answers on that socket (`daemon/crates/cedian_daemon/src/computer.rs`), plus `--allow computer(<app>)` for each approved app.
 - cedia's `computer` tool (`src/core/tools/computer.ts` in cedia) owns the calls. It reads a window as its accessibility tree with elements numbered, and acts by number in the background. It never drives terminals, password managers or System Settings.
 - Settings, all under `desktop.computer` in `~/.cedia/settings.json`:
   - `enabled` (default false: off until the owner turns it on)
   - `apps` (approved apps, by name or bundle id)
   - `driver` (an absolute path in place of the bundled `Contents/MacOS/cua-driver`)
-- Still open:
-  - Which process macOS holds the Accessibility and Screen Recording grants against: the daemon starts the driver, not the window. Phase 0 on the Mac settles it.
-  - The approval card, the live line, and Stop with Escape.
+- Still open: the approval card, the live line, and Stop with Escape.
