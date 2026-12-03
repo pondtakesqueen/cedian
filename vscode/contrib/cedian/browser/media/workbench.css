@@ -411,8 +411,8 @@
    Reduce Transparency, a high contrast theme or no GPU compositing): here it lets more of what is
    behind through (72%, VS Code's is 80), and the palette's blur is the mockup's. A context menu
    lives in a shadow root, so it takes its corners from the custom properties on its host and keeps
-   VS Code's blur. The row under the keys is the accent at 16% (theme.ts, `quickInputList` and
-   `menu` selection), not the selection blue. */
+   VS Code's blur. The row under the keys is the neutral selection (theme.ts, `quickInputList` and
+   `menu` selection), not the selection blue or a lime wash. */
 @media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
 	.monaco-workbench.modern-ui.modern-ui-frosted-glass:not(.hc-black):not(.hc-light) {
 		--cedian-glass-rim: rgba(255, 255, 255, .8);
@@ -442,6 +442,43 @@
 	border-color: transparent !important;
 	outline: none !important;
 	font-size: 14px;
+}
+/* The palette as Synara's (github.com/Emanuele-web04/synara, MIT; its measures, not its code): a
+   bare 44px filter row, 28px rows (patch 0035 sets the list's row height to match), one 14px
+   inset that the filter's text, the rows' icons and their labels share, the letters that match in
+   the text colour at 600 instead of lime, and quiet group labels with no rule above them. */
+.monaco-workbench.modern-ui:not(.hc-black):not(.hc-light) .quick-input-widget:not(.hidden-input) .quick-input-header {
+	padding: 4px 6px 4px 6px;
+	min-height: 44px;
+	box-sizing: border-box;
+	align-items: center;
+}
+.monaco-workbench.modern-ui:not(.hc-black):not(.hc-light) .quick-input-widget .quick-input-filter .monaco-inputbox .input {
+	padding-left: 8px;
+}
+.monaco-workbench.modern-ui:not(.hc-black):not(.hc-light) .quick-input-widget .quick-input-list { line-height: 28px; }
+.monaco-workbench.modern-ui:not(.hc-black):not(.hc-light) .quick-input-widget .quick-input-list .monaco-list { max-height: calc(16 * 28px); }
+.monaco-workbench.modern-ui:not(.hc-black):not(.hc-light) .quick-input-widget .quick-input-list .quick-input-list-entry { padding: 0 8px; }
+.monaco-workbench.modern-ui:not(.hc-black):not(.hc-light) .quick-input-widget .quick-input-list .quick-input-list-icon { height: 28px; }
+.monaco-workbench.modern-ui:not(.hc-black):not(.hc-light) .quick-input-widget .quick-input-list .quick-input-list-rows > .quick-input-list-row .codicon[class*='codicon-'] { color: var(--cedian-text-muted, var(--vscode-icon-foreground)); }
+.monaco-workbench.modern-ui:not(.hc-black):not(.hc-light) .quick-input-widget .quick-input-list .label-description { color: var(--cedian-text-faint, var(--vscode-descriptionForeground)); opacity: 1; }
+.monaco-workbench.modern-ui:not(.hc-black):not(.hc-light) .quick-input-widget .quick-input-list .monaco-list .monaco-list-row .monaco-highlighted-label .highlight {
+	color: var(--cedian-text, var(--vscode-list-highlightForeground)) !important;
+	font-weight: 600;
+}
+.monaco-workbench.modern-ui:not(.hc-black):not(.hc-light) .quick-input-widget .quick-input-list .quick-input-list-entry.quick-input-list-separator-border { border-top-color: transparent; }
+.monaco-workbench.modern-ui:not(.hc-black):not(.hc-light) .quick-input-widget .quick-input-list .quick-input-list-entry .quick-input-list-separator {
+	font-size: 11px;
+	color: var(--cedian-text-faint, var(--vscode-descriptionForeground));
+}
+.monaco-workbench.modern-ui:not(.hc-black):not(.hc-light) .quick-input-widget .quick-input-list .monaco-keybinding-key {
+	font-size: 11px;
+	padding: 1px 5px;
+	border-radius: 5px;
+	border: 0;
+	box-shadow: none;
+	background: var(--cedian-sel, var(--vscode-keybindingLabel-background));
+	color: var(--cedian-text-muted, var(--vscode-keybindingLabel-foreground));
 }
 .monaco-workbench .shadow-root-host,
 .monaco-workbench .context-view.monaco-menu-container {
