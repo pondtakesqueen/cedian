@@ -12,16 +12,17 @@ import { registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/
 import { IWorkingCopyService } from '../../../services/workingCopy/common/workingCopyService.js';
 import { IDebugService, State } from '../../debug/common/debug.js';
 import { ITerminalService } from '../../terminal/browser/terminal.js';
-import { shouldPark } from '../common/park.js';
+import { canPark, PARK_AFTER_MS } from '../common/park.js';
 
-/** How often a hidden workbench asks itself whether it can be parked. */
+/** How often a workbench with nothing to lose offers to be parked. */
 const CHECK_MS = 60_000;
 
 /**
- * Each project tab keeps a whole workbench loaded behind the selected one. One hidden for
- * PARK_AFTER_MS with nothing to lose asks the main process to close it (patch 0033); its tab
- * stays and a click opens it again. The main process refuses for the selected project, so a
- * hidden app (Cmd+H) parks nothing it shows.
+ * Each project tab keeps a whole workbench loaded behind the selected one. A workbench with
+ * nothing to lose offers to close; the main process (patch 0033) accepts only once it has been
+ * behind another tab for PARK_AFTER_MS, since only main knows which tab is selected (the page's
+ * visibilityState stays "visible"). Its tab stays and a click opens it again. Main refuses for
+ * the selected project, so a hidden app (Cmd+H) parks nothing it shows.
  */
 class CedianParkProject extends Disposable {
 	static readonly ID = 'workbench.contrib.cedian.parkProject';
@@ -37,36 +38,20 @@ class CedianParkProject extends Disposable {
 		if (!isMacintosh) {
 			return;
 		}
-		const doc = mainWindow.document;
-		let hiddenSince = doc.visibilityState === 'hidden' ? Date.now() : undefined;
-		const onVisibility = () => {
-			hiddenSince = doc.visibilityState === 'hidden' ? (hiddenSince ?? Date.now()) : undefined;
-		};
-		doc.addEventListener('visibilitychange', onVisibility);
 		let asking = false;
 		const check = () => {
-			const state = {
-				hiddenSince,
-				now: Date.now(),
-				dirty: workingCopies.hasDirty,
-				terminals: terminals.instances.length,
-				debugging: debug.state !== State.Inactive,
-			};
-			if (asking || !shouldPark(state)) {
+			if (asking || !canPark({ dirty: workingCopies.hasDirty, terminals: terminals.instances.length, debugging: debug.state !== State.Inactive })) {
 				return;
 			}
 			asking = true;
-			native.parkProjectTab().then(parked => {
+			native.parkProjectTab(PARK_AFTER_MS).then(parked => {
 				if (parked) {
-					log.info(`[cedian] parked a project hidden ${Math.round((state.now - (state.hiddenSince ?? state.now)) / 60_000)} min`);
+					log.info(`[cedian] parked a project hidden ${PARK_AFTER_MS / 60_000} min or more`);
 				}
 			}, error => log.warn('Cedian could not park a hidden project', error)).finally(() => { asking = false; });
 		};
 		const timer = mainWindow.setInterval(check, CHECK_MS);
-		this._register(toDisposable(() => {
-			mainWindow.clearInterval(timer);
-			doc.removeEventListener('visibilitychange', onVisibility);
-		}));
+		this._register(toDisposable(() => mainWindow.clearInterval(timer)));
 	}
 }
 

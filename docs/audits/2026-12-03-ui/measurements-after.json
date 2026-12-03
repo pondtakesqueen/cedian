@@ -1,0 +1,110 @@
+{
+  "app": "/Users/pond/cedian-build/VSCode-darwin-arm64/Cedian.app",
+  "at": "2026-12-03T13:57:39.053Z",
+  "themes": {
+    "light": {
+      "shots": [
+        "/private/tmp/claude-501/-Users-pond-cedian--claude-worktrees-silly-greider-d708df/da817b93-8cca-42ca-84d3-2c73b048be0a/scratchpad/audit-final/shots/light-01-start.jpg",
+        "/private/tmp/claude-501/-Users-pond-cedian--claude-worktrees-silly-greider-d708df/da817b93-8cca-42ca-84d3-2c73b048be0a/scratchpad/audit-final/shots/light-02-command-palette.jpg",
+        "/private/tmp/claude-501/-Users-pond-cedian--claude-worktrees-silly-greider-d708df/da817b93-8cca-42ca-84d3-2c73b048be0a/scratchpad/audit-final/shots/light-03-quick-open.jpg",
+        "/private/tmp/claude-501/-Users-pond-cedian--claude-worktrees-silly-greider-d708df/da817b93-8cca-42ca-84d3-2c73b048be0a/scratchpad/audit-final/shots/light-04-code-file.jpg",
+        "/private/tmp/claude-501/-Users-pond-cedian--claude-worktrees-silly-greider-d708df/da817b93-8cca-42ca-84d3-2c73b048be0a/scratchpad/audit-final/shots/light-05-streaming.jpg",
+        "/private/tmp/claude-501/-Users-pond-cedian--claude-worktrees-silly-greider-d708df/da817b93-8cca-42ca-84d3-2c73b048be0a/scratchpad/audit-final/shots/light-06-answer-end.jpg",
+        "/private/tmp/claude-501/-Users-pond-cedian--claude-worktrees-silly-greider-d708df/da817b93-8cca-42ca-84d3-2c73b048be0a/scratchpad/audit-final/shots/light-07-answer-top.jpg",
+        "/private/tmp/claude-501/-Users-pond-cedian--claude-worktrees-silly-greider-d708df/da817b93-8cca-42ca-84d3-2c73b048be0a/scratchpad/audit-final/shots/light-08-source-control.jpg",
+        "/private/tmp/claude-501/-Users-pond-cedian--claude-worktrees-silly-greider-d708df/da817b93-8cca-42ca-84d3-2c73b048be0a/scratchpad/audit-final/shots/light-09-settings.jpg"
+      ],
+      "liveStreamComplete": true,
+      "stream": {
+        "answerChars": 19483,
+        "firstSectionMs": 446,
+        "streamMs": 525,
+        "frames": 121,
+        "medianFrameMs": 16.7,
+        "p95FrameMs": 17.5,
+        "worstFrameMs": 18.5,
+        "over25ms": 0,
+        "over50ms": 0,
+        "longTasks": 0,
+        "longTaskMsTotal": 0,
+        "longestTaskMs": 0
+      },
+      "threadScroll": {
+        "heightPx": 10539,
+        "nodes": 314,
+        "frames": 300,
+        "medianFrameMs": 16.7,
+        "p95FrameMs": 18.4,
+        "worstFrameMs": 18.7,
+        "over25ms": 0
+      },
+      "sourceControlShown": true,
+      "settingsShown": true
+    },
+    "dark": {
+      "shots": [
+        "/private/tmp/claude-501/-Users-pond-cedian--claude-worktrees-silly-greider-d708df/da817b93-8cca-42ca-84d3-2c73b048be0a/scratchpad/audit-final/shots/dark-01-start.jpg",
+        "/private/tmp/claude-501/-Users-pond-cedian--claude-worktrees-silly-greider-d708df/da817b93-8cca-42ca-84d3-2c73b048be0a/scratchpad/audit-final/shots/dark-02-command-palette.jpg",
+        "/private/tmp/claude-501/-Users-pond-cedian--claude-worktrees-silly-greider-d708df/da817b93-8cca-42ca-84d3-2c73b048be0a/scratchpad/audit-final/shots/dark-03-quick-open.jpg",
+        "/private/tmp/claude-501/-Users-pond-cedian--claude-worktrees-silly-greider-d708df/da817b93-8cca-42ca-84d3-2c73b048be0a/scratchpad/audit-final/shots/dark-04-code-file.jpg",
+        "/private/tmp/claude-501/-Users-pond-cedian--claude-worktrees-silly-greider-d708df/da817b93-8cca-42ca-84d3-2c73b048be0a/scratchpad/audit-final/shots/dark-05-streaming.jpg",
+        "/private/tmp/claude-501/-Users-pond-cedian--claude-worktrees-silly-greider-d708df/da817b93-8cca-42ca-84d3-2c73b048be0a/scratchpad/audit-final/shots/dark-06-answer-end.jpg",
+        "/private/tmp/claude-501/-Users-pond-cedian--claude-worktrees-silly-greider-d708df/da817b93-8cca-42ca-84d3-2c73b048be0a/scratchpad/audit-final/shots/dark-07-answer-top.jpg",
+        "/private/tmp/claude-501/-Users-pond-cedian--claude-worktrees-silly-greider-d708df/da817b93-8cca-42ca-84d3-2c73b048be0a/scratchpad/audit-final/shots/dark-08-source-control.jpg",
+        "/private/tmp/claude-501/-Users-pond-cedian--claude-worktrees-silly-greider-d708df/da817b93-8cca-42ca-84d3-2c73b048be0a/scratchpad/audit-final/shots/dark-09-settings.jpg",
+        "/private/tmp/claude-501/-Users-pond-cedian--claude-worktrees-silly-greider-d708df/da817b93-8cca-42ca-84d3-2c73b048be0a/scratchpad/audit-final/shots/dark-10-ten-thousand-blocks.jpg"
+      ],
+      "liveStreamComplete": true,
+      "stream": {
+        "answerChars": 19483,
+        "firstSectionMs": 693,
+        "streamMs": 755,
+        "frames": 135,
+        "medianFrameMs": 16.7,
+        "p95FrameMs": 18.2,
+        "worstFrameMs": 18.7,
+        "over25ms": 0,
+        "over50ms": 0,
+        "longTasks": 0,
+        "longTaskMsTotal": 0,
+        "longestTaskMs": 0
+      },
+      "threadScroll": {
+        "heightPx": 10539,
+        "nodes": 314,
+        "frames": 300,
+        "medianFrameMs": 16.7,
+        "p95FrameMs": 18.4,
+        "worstFrameMs": 18.8,
+        "over25ms": 0
+      },
+      "sourceControlShown": true,
+      "settingsShown": true,
+      "tenThousandBlocks": {
+        "blocks": 10000,
+        "frames": 600,
+        "nodes": 46494,
+        "heightPx": 472977,
+        "renderMs": 61.2,
+        "allMs": 253.8,
+        "updateMs": 16.6,
+        "refreshMs": 16.7,
+        "medianFrameMs": 16.7,
+        "p95FrameMs": 16.8,
+        "worstFrameMs": 18.7,
+        "over25ms": 0,
+        "stream": {
+          "deltas": 250,
+          "medianMs": 3.5,
+          "p95Ms": 19.9,
+          "worstMs": 21.4,
+          "wireBytes": {
+            "append": 21390,
+            "resend": 733620
+          }
+        },
+        "ok": true
+      }
+    }
+  }
+}

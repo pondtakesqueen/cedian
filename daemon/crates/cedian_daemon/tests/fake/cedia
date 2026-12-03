@@ -258,7 +258,15 @@ finish() {
 }
 
 first=1
+printed=0
 while IFS= read -r line; do
+  # FAKE_CUT=n: print n lines and the start of the next, then stop, as a cedia whose exit beat
+  # its reader did (audit 2026-12-03); the session file stays whole.
+  if [[ -n "${FAKE_CUT:-}" && $printed -ge $FAKE_CUT ]]; then
+    printf '%s' "${line:0:20}"
+    break
+  fi
+  printed=$((printed + 1))
   printf '%s\n' "$line"
   if [[ $first == 1 && -e "$FAKE_THREADS/../hold" ]]; then
     sleep 30 &

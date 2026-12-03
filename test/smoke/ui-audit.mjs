@@ -189,11 +189,18 @@ for (const theme of themes) {
     await pause(400);
     await shot("07-answer-top");
 
-    await window.keyboard.press("Meta+Shift+G");
+    // From the composer, as a person would: Source Control is Ctrl+Shift+G on macOS (VS Code's
+    // key), and Cmd+, opens Cedian Settings as an editor tab. Cmd+, is a punctuation key, which
+    // matched nothing with the Thai input source on until `keyboard.dispatch` went by key code.
+    await pane.locator(".composer textarea").focus();
+    await window.keyboard.press("Control+Shift+G");
     await pause(1000);
+    out.sourceControlShown = await window.locator(".scm-view, .scm-viewlet, [id='workbench.view.scm']").first().isVisible().catch(() => false);
     await shot("08-source-control");
-    await window.keyboard.press("Meta+,");
+    await pane.locator(".composer textarea").focus();
+    await window.keyboard.press("Meta+Comma");
     await pause(1500);
+    out.settingsShown = await window.locator(".tabs-container .tab", { hasText: "Cedian Settings" }).first().isVisible().catch(() => false);
     await shot("09-settings");
 
     if (theme === themes.at(-1)) {

@@ -1,33 +1,49 @@
 diff --git a/src/vs/platform/native/common/native.ts b/src/vs/platform/native/common/native.ts
-index 71c65b1..628bf73 100644
+index 71c65b1..6a33fda 100644
 --- a/src/vs/platform/native/common/native.ts
 +++ b/src/vs/platform/native/common/native.ts
 @@ -417,6 +417,7 @@ export interface ICommonNativeHostService {
  	closeWindow(options?: INativeHostOptions): Promise<void>;
  	showProjectTab(root: string, clickedAt: number, scrollLeft?: number): Promise<void>;
  	prewarmProjectTab(root: string): Promise<void>;
-+	parkProjectTab(): Promise<boolean>;
++	parkProjectTab(hiddenForMs: number): Promise<boolean>;
  	notifyProjectRestored(revealed: boolean): Promise<void>;
  	revealProjectDialog(): Promise<void>;
  	confirmProjectTabScroll(id: number): Promise<void>;
 diff --git a/src/vs/platform/native/electron-main/nativeHostMainService.ts b/src/vs/platform/native/electron-main/nativeHostMainService.ts
-index ae049b0..75ef0f6 100644
+index ae049b0..d6536e1 100644
 --- a/src/vs/platform/native/electron-main/nativeHostMainService.ts
 +++ b/src/vs/platform/native/electron-main/nativeHostMainService.ts
-@@ -1284,6 +1284,24 @@ export class NativeHostMainService extends Disposable implements INativeHostMain
+@@ -72,6 +72,8 @@ export class NativeHostMainService extends Disposable implements INativeHostMain
+ 	private readonly projectTabs = new Sequencer();
+ 	/** Workbenches a hover opened that no click has shown yet, each with when it closes again. */
+ 	private readonly prewarmedProjects = new Map<ICodeWindow, ReturnType<typeof setTimeout>>();
++	/** When each project window last went behind another tab; only this process knows (a hidden workbench's page still reports itself visible). */
++	private readonly projectHiddenSince = new WeakMap<BrowserWindow, number>();
+ 	private projectTabScrollId = 0;
+ 	private pendingProjectTabScroll?: { windowId: number; id: number; done: DeferredPromise<void> };
+ 	private readonly gpuCompositingState: GPUCompositingState;
+@@ -1284,6 +1286,31 @@ export class NativeHostMainService extends Disposable implements INativeHostMain
  		this.prewarmedProjects.delete(window);
  	}
  
 +	/**
 +	 * Closes a hidden project's workbench to give its memory back; its tab stays, and the next
 +	 * click (or hover) opens it again. The workbench asks for this itself (Cedian's park
-+	 * contribution) once it has been hidden a while with nothing to lose: no unsaved file, no
-+	 * terminal. False for the selected project, even with the app hidden, and while quitting.
++	 * contribution) while it has nothing to lose: no unsaved file, no terminal. True only once
++	 * the window has been behind another tab for `hiddenForMs`; false for the selected project,
++	 * even with the app hidden, and while quitting.
 +	 */
-+	async parkProjectTab(windowId: number | undefined): Promise<boolean> {
++	async parkProjectTab(windowId: number | undefined, hiddenForMs: number): Promise<boolean> {
 +		return this.projectTabs.queue(async () => {
 +			const window = this.codeWindowById(windowId);
 +			if (!isMacintosh || !window?.win || window.win.isDestroyed() || !isHostedProjectWindow(window.win) || window.win.getOpacity() > 0 || isClosingProjectHost(window.win) || this.lifecycleMainService.quitRequested) {
++				return false;
++			}
++			// A window staged hidden (prewarmed, restored behind the selected tab) has no record yet.
++			const hiddenSince = this.projectHiddenSince.get(window.win) ?? Date.now();
++			this.projectHiddenSince.set(window.win, hiddenSince);
++			if (Date.now() - hiddenSince < hiddenForMs) {
 +				return false;
 +			}
 +			this.forgetPrewarmedProject(window);
@@ -39,6 +55,20 @@ index ae049b0..75ef0f6 100644
  	private async openProjectTabWindow(folder: URI, source: ICodeWindow): Promise<ICodeWindow> {
  		if (!(await fs.promises.stat(folder.fsPath)).isDirectory()) {
  			throw new Error('The project path is not a folder.');
+@@ -1378,11 +1405,13 @@ export class NativeHostMainService extends Disposable implements INativeHostMain
+ 			const previous = other.win;
+ 			if (other !== target && (other === source || this.isProjectWindow(other)) && previous?.isVisible() && previous.getOpacity() > 0) {
+ 				previous.setOpacity(0);
++				this.projectHiddenSince.set(previous, Date.now());
+ 				previous.setIgnoreMouseEvents(true);
+ 				previous.setFocusable(false);
+ 			}
+ 		}
+ 		win.setOpacity(1);
++		this.projectHiddenSince.delete(win);
+ 		win.setIgnoreMouseEvents(false);
+ 		win.setFocusable(true);
+ 		target.focus();
 diff --git a/src/vs/workbench/test/electron-browser/workbenchTestServices.ts b/src/vs/workbench/test/electron-browser/workbenchTestServices.ts
 index b8c8128..9e678cd 100644
 --- a/src/vs/workbench/test/electron-browser/workbenchTestServices.ts

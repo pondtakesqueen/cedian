@@ -1810,7 +1810,14 @@ impl Daemon {
         if self.seen.mark(&slug, thread, &summary.updated_at) {
             self.refresh(&slug);
         }
-        let run = self.by_thread.get(thread).and_then(|id| self.runs.get(id));
+        // A running cedia's sessions are read from what it printed so far; once it has exited,
+        // its session files are whole and win: what it printed can be cut short (a reader slower
+        // than cedia's exit lost the end of a long answer, audit 2026-12-03).
+        let run = self
+            .by_thread
+            .get(thread)
+            .and_then(|id| self.runs.get(id))
+            .filter(|run| run.alive);
         let mut lines = Vec::new();
         for session in &summary.sessions {
             if run.is_some_and(|run| !run.before.contains(&session.session_id)) {
