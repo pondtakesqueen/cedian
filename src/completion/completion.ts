@@ -5,8 +5,12 @@
 import type { Completion, Request } from "../protocol/wire.js";
 import { relativeTo } from "../inline-edit/inline-edit.js";
 
-/** How long the editor waits after the last keystroke before it asks. */
-export const DEBOUNCE_MS = 250;
+/**
+ * How long the editor waits after the last keystroke before it asks. 250 ms while each ask
+ * started a cedia of its own; with `cedia complete --serve` a stale ask costs a line to cancel,
+ * so the wait is shorter and the ghost text comes sooner.
+ */
+export const DEBOUNCE_MS = 150;
 
 /** Whether to ask at this cursor: not in the middle of a word, where the person is still typing it. */
 export function shouldAsk(lineText: string, column: number): boolean {

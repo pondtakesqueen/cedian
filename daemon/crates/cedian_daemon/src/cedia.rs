@@ -671,6 +671,36 @@ impl Cedia {
         })
     }
 
+    /// The same completion through the one `cedia complete --serve` for this cedia and the
+    /// project's roots (`complete_serve.rs`), started on the first ask. `id` names the ask, so
+    /// `cancel_complete` can stop it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn complete_served(
+        &self,
+        id: &str,
+        cwd: &Path,
+        file: &Path,
+        at: &cedian_wire::Position,
+        text: Option<&str>,
+        model: Option<&str>,
+        started: impl FnOnce(std::sync::Arc<crate::complete_serve::CompleteServe>),
+    ) -> Result<cedian_protocol::Completion, String> {
+        let serve = crate::complete_serve::server((self.bin.clone(), self.workspace(cwd)), || {
+            let mut command = self.command(cwd);
+            command.arg("complete").arg("--serve").arg("--cwd").arg(cwd);
+            command
+        })?;
+        started(serve.clone());
+        serve.ask(&crate::complete_serve::Ask {
+            id,
+            file,
+            at,
+            text,
+            cwd,
+            model,
+        })
+    }
+
     /// `cedia threads unsend <id> <message>...`: the messages leave the thread's queue.
     pub fn unsend(&self, cwd: &Path, thread: &str, ids: &[String]) -> anyhow::Result<()> {
         let mut args = vec!["unsend", thread];
