@@ -1,0 +1,114 @@
+{
+  "app": "/Users/pond/cedian-build/VSCode-darwin-arm64/Cedian.app",
+  "at": "2026-12-03T12:59:33.616Z",
+  "themes": {
+    "light": {
+      "shots": [
+        "docs/audits/2026-12-03-ui/light-01-start.jpg",
+        "docs/audits/2026-12-03-ui/light-02-command-palette.jpg",
+        "docs/audits/2026-12-03-ui/light-03-quick-open.jpg",
+        "docs/audits/2026-12-03-ui/light-04-code-file.jpg",
+        "docs/audits/2026-12-03-ui/light-05-streaming.jpg",
+        "docs/audits/2026-12-03-ui/light-05b-stream-stopped.jpg",
+        "docs/audits/2026-12-03-ui/light-06-answer-end.jpg",
+        "docs/audits/2026-12-03-ui/light-07-answer-top.jpg",
+        "docs/audits/2026-12-03-ui/light-08-source-control.jpg",
+        "docs/audits/2026-12-03-ui/light-09-settings.jpg"
+      ],
+      "liveStreamComplete": false,
+      "liveStreamChars": 7071,
+      "status": "Done",
+      "replayComplete": false,
+      "stream": {
+        "answerChars": 19483,
+        "firstSectionMs": 408,
+        "streamMs": 90517,
+        "frames": 11018,
+        "medianFrameMs": 16.7,
+        "p95FrameMs": 18.6,
+        "worstFrameMs": 18.8,
+        "over25ms": 0,
+        "over50ms": 0,
+        "longTasks": 0,
+        "longTaskMsTotal": 0,
+        "longestTaskMs": 0
+      },
+      "threadScroll": {
+        "heightPx": 4113,
+        "nodes": 113,
+        "frames": 300,
+        "medianFrameMs": 16.7,
+        "p95FrameMs": 18.7,
+        "worstFrameMs": 18.8,
+        "over25ms": 0
+      }
+    },
+    "dark": {
+      "shots": [
+        "docs/audits/2026-12-03-ui/dark-01-start.jpg",
+        "docs/audits/2026-12-03-ui/dark-02-command-palette.jpg",
+        "docs/audits/2026-12-03-ui/dark-03-quick-open.jpg",
+        "docs/audits/2026-12-03-ui/dark-04-code-file.jpg",
+        "docs/audits/2026-12-03-ui/dark-05-streaming.jpg",
+        "docs/audits/2026-12-03-ui/dark-05b-stream-stopped.jpg",
+        "docs/audits/2026-12-03-ui/dark-06-answer-end.jpg",
+        "docs/audits/2026-12-03-ui/dark-07-answer-top.jpg",
+        "docs/audits/2026-12-03-ui/dark-08-source-control.jpg",
+        "docs/audits/2026-12-03-ui/dark-09-settings.jpg",
+        "docs/audits/2026-12-03-ui/dark-10-ten-thousand-blocks.jpg"
+      ],
+      "liveStreamComplete": false,
+      "liveStreamChars": 6422,
+      "status": "Done",
+      "replayComplete": false,
+      "stream": {
+        "answerChars": 19483,
+        "firstSectionMs": 401,
+        "streamMs": 90475,
+        "frames": 11015,
+        "medianFrameMs": 16.7,
+        "p95FrameMs": 18.6,
+        "worstFrameMs": 18.8,
+        "over25ms": 0,
+        "over50ms": 0,
+        "longTasks": 0,
+        "longTaskMsTotal": 0,
+        "longestTaskMs": 0
+      },
+      "threadScroll": {
+        "heightPx": 3748,
+        "nodes": 103,
+        "frames": 300,
+        "medianFrameMs": 16.7,
+        "p95FrameMs": 18.6,
+        "worstFrameMs": 18.7,
+        "over25ms": 0
+      },
+      "tenThousandBlocks": {
+        "blocks": 10000,
+        "frames": 600,
+        "nodes": 46494,
+        "heightPx": 472977,
+        "renderMs": 72.2,
+        "allMs": 281.4,
+        "updateMs": 16.6,
+        "refreshMs": 16.7,
+        "medianFrameMs": 16.7,
+        "p95FrameMs": 18.5,
+        "worstFrameMs": 18.7,
+        "over25ms": 0,
+        "stream": {
+          "deltas": 250,
+          "medianMs": 3.5,
+          "p95Ms": 18,
+          "worstMs": 21,
+          "wireBytes": {
+            "append": 21390,
+            "resend": 733620
+          }
+        },
+        "ok": true
+      }
+    }
+  }
+}
