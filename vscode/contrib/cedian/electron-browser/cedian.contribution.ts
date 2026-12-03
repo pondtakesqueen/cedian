@@ -14,3 +14,5 @@ import './nativeTools.js';
 import './vibrancy.js';
 // Native switching and close commands for the live project workbenches.
 import './projectWindows.js';
+// Closes a project's workbench hidden behind other tabs a while, to give its memory back.
+import './parkProject.js';
