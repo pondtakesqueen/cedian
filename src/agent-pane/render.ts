@@ -83,8 +83,13 @@ export class ItemsView {
       if (!members.has(b)) members.set(b, []);
       members.get(b)!.push(next[i]!.node);
     }
+    const newest = Math.max(-1, ...members.keys());
     for (const [b, kids] of members) {
       const batch = this.batches.get(b) ?? el(this.doc, "div", "history-batch");
+      // The newest batch is the one items move into as the thread goes on (the answer, once the
+      // receipt comes after it): it stays laid out, or for a frame it kept its remembered small
+      // size, the log shrank and its scroll fell to the top (UI review 2026-12-03).
+      batch.classList.toggle("recent", b === newest);
       setChildren(batch, kids);
       batches.set(b, batch);
       nodes.push(batch);

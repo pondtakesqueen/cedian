@@ -17,6 +17,7 @@
 .cedian-agent-pane .col { max-width: 680px; margin: 0 auto; }
 /* Offscreen batches skip style, layout and paint: with find open a 10k-block thread is all drawn, and painting it all took a frame of 33 ms (p95) while an answer streamed. */
 .cedian-agent-pane .history-batch { contain: layout; content-visibility: auto; contain-intrinsic-size: auto 1600px; }
+.cedian-agent-pane .history-batch.recent { content-visibility: visible; }
 .cedian-agent-pane .ans { overflow-wrap: anywhere; }
 /* An answer's Markdown (src/agent-pane/markdown.ts): the pane's own sizes, a step apart, no page titles. */
 .cedian-agent-pane .ans > :first-child { margin-top: 0; }
@@ -486,7 +487,6 @@
 @container agent-pane (max-width: 380px) {
   .cedian-agent-pane .composer .pill.merged > select[data-chip="effort"], .cedian-agent-pane .composer .pill.merged > svg.i-bolt { display: none; }
   .cedian-agent-pane .composer .pill.merged > select[data-chip="model"] { max-width: 120px; min-width: 64px; }
-  .cedian-agent-pane .composer .chip.check > span { display: none; }
 }
 /* The model picker (model-picker.ts), after Synara's: the chip opens a panel over the composer's
    right end; the native selects inside the chip only take the menu keys. */
@@ -533,7 +533,12 @@
    way (the audit found "May …" and "medi…" at 380 px while the model kept its full name). */
 .cedian-agent-pane .composer .pill.permission { flex: none; }
 .cedian-agent-pane .composer .pill.merged > select[data-chip="effort"] { flex: none; }
-.cedian-agent-pane .composer .pill.merged > select[data-chip="model"] { flex: 0 1 auto; min-width: 24px; }
+/* The model's name never shrinks to a stub: the chip keeps its width and the row's other words give
+   way first (worktree under 480 px, the effort under 380 px). It read "Cl…" at 545 px. */
+.cedian-agent-pane .composer .pill.merged, .cedian-agent-pane .composer .pill.merged > select[data-chip="model"] { flex: none; }
+@container agent-pane (max-width: 480px) {
+  .cedian-agent-pane .composer .chip.check > span { display: none; }
+}
 /* The thread's title is one quiet control, as the tabs above it are: the title and its chevron
    inside one fill that shows on hover, with the tab's 7 px corners; no edge of its own (it drew
    the field's inset line before, a box around the title alone with the chevron left outside). */

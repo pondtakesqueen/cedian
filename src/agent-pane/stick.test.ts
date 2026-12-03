@@ -124,3 +124,17 @@ describe("dockUnder", () => {
     expect(() => dockUnder(el, el, el, undefined)()).not.toThrow();
   });
 });
+
+describe("stickToBottom keeps the reading place", () => {
+  it("brings a log back where it was when it comes back from hidden at its top", () => {
+    const { log, box, resize, scrollTo } = setup();
+    scrollTo(300);
+    // Hidden: no size, and the browser drops the scroll.
+    box.clientHeight = 0;
+    log.scrollTop = 0;
+    resize();
+    box.clientHeight = 400;
+    resize();
+    expect(log.scrollTop).toBe(300);
+  });
+});
