@@ -24,7 +24,7 @@ import { cancel, confirmCommit, confirmPr, editDraft, idleShip, shipNotice, star
 import { prLabel, prText } from "./pr-chip.js";
 import { addressed, chatCards, COORDINATOR, coordinatorThread, threadCompletions, type ChatCard, subthreadCards } from "./project-chat.js";
 import { currentModel, isRunning, openState, queued, reduce, threadPermission, type ThreadState } from "./thread-state.js";
-import { isBusy, newestFirst, shownStatus, statusLabel } from "./status.js";
+import { isBusy, newestFirst, statusLabel } from "./status.js";
 import { EFFORTS } from "../settings/cedia-settings.js";
 import { keyLabel } from "../keybindings/keybindings.js";
 import { approveApp, chosenModel, chosenPermission, desktopOf, type Desktop } from "../settings/desktop.js";
@@ -1313,7 +1313,7 @@ export class AgentPane {
 
   /** How the open thread stands, in words beside its colour; nothing for a thread not started. */
   private statusPill(): HTMLElement[] {
-    const status = shownStatus(this.state.status, this.state.view.blocks);
+    const status = this.state.status;
     if (!status) return [];
     const label = statusLabel(status);
     const pill = el(this.doc, "span", `status st-${status}`);
