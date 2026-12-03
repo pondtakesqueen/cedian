@@ -12,7 +12,8 @@
 .cedian-agent-pane .conv { padding: 8px 16px 12px; }
 .cedian-agent-pane :is(.col, .history-batch) { display: flex; flex-direction: column; gap: var(--cedian-gap, 12px); }
 .cedian-agent-pane .col { max-width: 680px; margin: 0 auto; }
-.cedian-agent-pane .history-batch { contain: layout; }
+/* Offscreen batches skip style, layout and paint: with find open a 10k-block thread is all drawn, and painting it all took a frame of 33 ms (p95) while an answer streamed. */
+.cedian-agent-pane .history-batch { contain: layout; content-visibility: auto; contain-intrinsic-size: auto 1600px; }
 .cedian-agent-pane .ans { overflow-wrap: anywhere; }
 /* An answer's Markdown (src/agent-pane/markdown.ts): the pane's own sizes, a step apart, no page titles. */
 .cedian-agent-pane .ans > :first-child { margin-top: 0; }
