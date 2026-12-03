@@ -775,6 +775,17 @@ describe("agent pane", () => {
     expect(pane.root.querySelector(`button[title="Stop watching this thread's PR"]`)).toBeNull();
   });
 
+  it("a computer call refused for an app offers Allow, which adds the app to desktop.computer.apps", () => {
+    const { pane, emit, last } = setup();
+    emit({ kind: "settings", desktop: { computer: { enabled: true, apps: ["Maps"] } }, path: "" } as Notice);
+    emit({ kind: "threads", cwd: "/r", threads: [info({})] });
+    pane.openThread("t-1");
+    const tool = { kind: "tool", call_id: "c1", name: "computer", input: { action: "read", app: "Notes" }, permission: null, output: "Notes is not approved for computer use in this session. The owner can approve it, or allow computer(com.apple.Notes)", is_error: true, exit_code: null, started_at: null, ms: 3, state: "done", status: "completed" };
+    emit({ kind: "blocks", thread: "t-1", from: 0, blocks: [{ kind: "user", text: "write a note", images: [] }, tool], run_cost: 0 } as Notice);
+    pane.root.querySelector<HTMLButtonElement>("[data-approve-app]")!.click();
+    expect(last()).toEqual({ op: "set_desktop", key: "computer", value: { enabled: true, apps: ["Maps", "com.apple.Notes"] } });
+  });
+
   it("a new block draws one element and keeps the rest, with what the person opened", () => {
     const { pane, emit } = setup();
     emit({ kind: "threads", cwd: "/r", threads: [info({})] });

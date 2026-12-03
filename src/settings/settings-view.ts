@@ -5,11 +5,11 @@ import { button, el, select, type Wire } from "../dom/el.js";
 import type { EditableSettings, McpEntry, ModelList, Notice, PermissionList, Request, ThreadInfo } from "../protocol/wire.js";
 import { VIEW_MODES, viewModeOf } from "../agent-pane/view-modes.js";
 import { KEYBINDINGS } from "../keybindings/keybindings.js";
-import { addRoot, chosenModel, chosenPermission, CODE_FONT_SIZE, creatorOn, DEFAULT_CODE_FONT, DEFAULT_UI_FONT, desktopOf, removeRoot, rootsOf, UI_FONT_SIZE, type Desktop, type SizeRange } from "./desktop.js";
+import { addRoot, approveApp, chosenModel, chosenPermission, CODE_FONT_SIZE, computerApps, computerOn, creatorOn, removeApp, DEFAULT_CODE_FONT, DEFAULT_UI_FONT, desktopOf, removeRoot, rootsOf, UI_FONT_SIZE, type Desktop, type SizeRange } from "./desktop.js";
 import { addressOf, allowSite, hostOf, revokeSite, sitesOf } from "../browser-panel/sites.js";
 import { changeOf, EFFORTS, fallbackRows, quotaOptions, ROLE_ROWS, roleDefault, roleSuggestions } from "./cedia-settings.js";
 
-export type Section = "appearance" | "models" | "agent" | "safety" | "mcp" | "roots" | "browser" | "editor" | "keys";
+export type Section = "appearance" | "models" | "agent" | "safety" | "mcp" | "roots" | "browser" | "computer" | "editor" | "keys";
 
 export const SECTIONS: { id: Section; label: string }[] = [
   { id: "appearance", label: "Appearance" },
@@ -19,6 +19,7 @@ export const SECTIONS: { id: Section; label: string }[] = [
   { id: "mcp", label: "MCP" },
   { id: "roots", label: "Roots" },
   { id: "browser", label: "Browser" },
+  { id: "computer", label: "Computer" },
   { id: "editor", label: "Editor" },
   { id: "keys", label: "Shortcuts" },
 ];
@@ -196,6 +197,7 @@ export class SettingsView {
       case "mcp": this.mcpSection(content); break;
       case "roots": this.roots(content); break;
       case "browser": this.browser(content); break;
+      case "computer": this.computer(content); break;
       case "editor": this.editor(content); break;
       case "keys": this.keys(content); break;
     }
@@ -525,6 +527,36 @@ export class SettingsView {
         return;
       }
       this.set("browser_sites", allowSite(this.desktop, primary, host));
+    });
+    const row = el(d, "div", "row");
+    row.append(input, add);
+    p.append(row, error);
+  }
+
+  /** Computer use (docs/specs/COMPUTER_USE_SPEC.md §10): off by default; the apps the agent may drive. */
+  private computer(p: HTMLElement): void {
+    const d = this.doc;
+    const c = this.desktop.computer ?? {};
+    this.row(
+      p,
+      "Computer use",
+      this.check(computerOn(this.desktop), (v) => this.set("computer", { ...c, enabled: v })),
+      "The agent may use the apps below on this Mac, in the background, while Cedian is open. It needs Accessibility and Screen Recording for Cedian in System Settings",
+    );
+    p.append(el(d, "div", "small", "Apps the agent may use. Terminals, password managers and System Settings are always refused."));
+    const list = el(d, "ul", "list");
+    for (const app of computerApps(this.desktop)) {
+      const li = el(d, "li", "item");
+      li.append(el(d, "span", "m ell", app), button(d, "Remove", () => this.set("computer", removeApp(this.desktop, app)), "btn danger"));
+      list.append(li);
+    }
+    p.append(list);
+    const input = this.text("", "Notes or com.apple.Notes", () => {});
+    const error = el(d, "div", "small bad", "");
+    const add = button(d, "Add app", () => {
+      const r = approveApp(this.desktop, input.value);
+      if ("error" in r) error.textContent = r.error;
+      else this.set("computer", r);
     });
     const row = el(d, "div", "row");
     row.append(input, add);

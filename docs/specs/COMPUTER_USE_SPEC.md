@@ -83,4 +83,5 @@ Enable cedia to control local macOS apps when no API, MCP tool, or deterministic
   - `enabled` (default false: off until the owner turns it on)
   - `apps` (approved apps, by name or bundle id)
   - `driver` (an absolute path in place of the bundled `Contents/MacOS/cua-driver`)
-- Still open: the approval card, the live line, and Stop with Escape.
+- Settings → Computer turns it on and lists the approved apps. When cedia refuses an app no rule names, the agent pane shows "Allow <app> for computer use" under the failed call, which adds the app (`src/agent-pane/items.ts` `unapprovedApp`). A run takes its rules when it starts, so the app is usable from the next message.
+- Still open: the live line, and Stop with Escape.
