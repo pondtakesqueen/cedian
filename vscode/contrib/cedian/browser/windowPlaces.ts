@@ -41,8 +41,12 @@ export class CedianWindowPlaces extends Disposable implements IWorkbenchContribu
 	static readonly ID = 'workbench.contrib.cedian.places';
 
 	static hasRestoredLayout(storage: IStorageService): boolean {
-		return storage.getBoolean(CENTER_KEY, StorageScope.WORKSPACE, false)
-			&& storage.getNumber(PLACES_KEY, StorageScope.PROFILE, 0) >= PLACES_VERSION;
+		return storage.getBoolean(CENTER_KEY, StorageScope.WORKSPACE, false) && CedianWindowPlaces.hasPlaces(storage);
+	}
+
+	/** Whether this profile's blocks already stand where PLACES says, so creating this moves none. */
+	static hasPlaces(storage: IStorageService): boolean {
+		return storage.getNumber(PLACES_KEY, StorageScope.PROFILE, 0) >= PLACES_VERSION;
 	}
 
 	static hideActivityBar(layout: IWorkbenchLayoutService): void {

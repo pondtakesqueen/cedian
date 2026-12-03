@@ -737,13 +737,16 @@ try {
   if (!baseline) {
     restoredStartup = await active.evaluate(() => {
       const at = name => performance.getEntriesByName(`cedian/${name}`, "mark")[0]?.startTime ?? null;
-      return { workbenchRestored: at("workbench-restored"), layoutReady: at("curtain-layout-ready"),
+      const editors = globalThis.MonacoPerformanceMarks?.getMarks?.().find(m => m.name === "code/didRestoreEditors")?.startTime;
+      return { editorsRestored: editors === undefined ? null : editors - performance.timeOrigin, layoutReady: at("curtain-layout-ready"),
         curtainUp: at("curtain-up"), fallback: at("curtain-fallback"), blockFrame: !!document.querySelector(".cedian-block-frame") };
     });
-    const { workbenchRestored, layoutReady, curtainUp, fallback, blockFrame } = restoredStartup;
+    const { editorsRestored, layoutReady, curtainUp, fallback, blockFrame } = restoredStartup;
     assert.ok(curtainUp !== null, "the restored workbench records its first reveal");
     if (fallback === null) {
-      assert.ok(workbenchRestored !== null && layoutReady !== null && workbenchRestored <= layoutReady && layoutReady <= curtainUp && blockFrame,
+      // The curtain lifts once the editors and the window's places are ready, not at the Restored phase
+      // (vscode/contrib/cedian/browser/curtain.ts): the side views and the agent pane fill in after it.
+      assert.ok(editorsRestored !== null && layoutReady !== null && editorsRestored <= layoutReady + 1 && layoutReady <= curtainUp && blockFrame,
         "the normal reveal waits for the restored editors and essential layout");
     } else {
       assert.ok(fallback <= curtainUp, "the timeout marks a fallback reveal");
