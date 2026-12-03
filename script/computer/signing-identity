@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# The local code-signing identity a Cedian build on this Mac signs with, so macOS privacy grants
+# (Accessibility, Screen Recording) survive rebuilds. An ad hoc signature's designated requirement
+# is its cdhash, which every rebuild changes, so System Settings keeps a stale row and the grant
+# stops applying; a certificate-backed requirement (identifier + certificate leaf) stays the same.
+# Same approach as Cua's scripts/_local-signing.sh: a self-signed code-signing certificate in a
+# keychain of its own, never the login keychain.
+#
+# Usage: script/computer/signing-identity          prints "<sha1> <keychain>", or "-" when none
+#        script/computer/signing-identity create   makes the keychain and certificate (once);
+#                                                  macOS asks you for the new keychain's password
+set -euo pipefail
+cn="Cedian Local Signing"
+kc="${CEDIAN_SIGNING_KEYCHAIN:-$HOME/Library/Keychains/cedian-signing.keychain-db}"
+
+find_identity() {
+  [[ -f "$kc" ]] || return 1
+  security find-identity -p codesigning "$kc" 2>/dev/null \
+    | awk -v cn="$cn" 'index($0, "\"" cn "\"") { print $2; exit }'
+}
+
+if [[ "${1:-}" != "create" ]]; then
+  id="$(find_identity || true)"
+  if [[ -n "$id" ]]; then echo "$id $kc"; else echo "-"; fi
+  exit 0
+fi
+
+if id="$(find_identity)" && [[ -n "$id" ]]; then
+  echo "already there: $id in $kc"
+  exit 0
+fi
+if [[ ! -f "$kc" ]]; then
+  security create-keychain "$kc"            # prompts for the new keychain's password
+  security set-keychain-settings "$kc"      # no auto-lock timeout
+fi
+security unlock-keychain "$kc"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+printf '[req]\ndistinguished_name=dn\nx509_extensions=ext\nprompt=no\n[dn]\nCN=%s\n[ext]\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=critical,codeSigning\n' "$cn" > "$tmp/req.cnf"
+openssl req -x509 -newkey rsa:2048 -keyout "$tmp/key.pem" -out "$tmp/cert.pem" -days 3650 -nodes -config "$tmp/req.cnf" 2>/dev/null
+pw="$(openssl rand -hex 16)"
+openssl pkcs12 -export -legacy -inkey "$tmp/key.pem" -in "$tmp/cert.pem" -out "$tmp/id.p12" -passout "pass:$pw" -name "$cn" 2>/dev/null \
+  || openssl pkcs12 -export -inkey "$tmp/key.pem" -in "$tmp/cert.pem" -out "$tmp/id.p12" -passout "pass:$pw" -name "$cn"
+# Only codesign may use the key without asking.
+security import "$tmp/id.p12" -k "$kc" -P "$pw" -T /usr/bin/codesign >/dev/null
+# Lets codesign use the key without a dialog on every build; asks for the keychain password once.
+security set-key-partition-list -S apple-tool:,apple: -s "$kc" >/dev/null
+id="$(find_identity)"
+[[ -n "$id" ]] || { echo "the certificate was imported but codesign cannot see it" >&2; exit 1; }
+echo "created: $id in $kc"

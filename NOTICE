@@ -8,6 +8,13 @@ Cedian uses third-party work under its own licenses.
 - Fonts: Geist and Geist Mono 1.9.0 (vercel/geist-font), SIL OFL 1.1,
   bundled unmodified as variable fonts in
   vscode/contrib/cedian/browser/media/fonts/ with their license (OFL.txt).
+- Cua cua-driver 0.28.2 (trycua/cua), MIT, Copyright (c) 2025 Cua AI, Inc.:
+  the computer-use driver, built from source by script/computer/build-driver.
+  License in computer/CUA-LICENSE.txt.
+- Synara native driver patch, revision 49 (Emanuele-web04/synara), MIT,
+  Copyright (c) 2026 T3 Tools Inc. and Emanuele Di Pietro: applied to
+  cua-driver as computer/cua-driver-synara-native.patch. License in
+  computer/SYNARA-LICENSE.txt.
 
 Visual Studio Code license:
 

@@ -2,7 +2,9 @@
 # Builds Cedian.app from a tree script/vscode/prepare made, on a Mac, with the Node version
 # VS Code pins (.nvmrc). The app lands next to the tree: <dir>/../VSCode-darwin-<arch>/Cedian.app,
 # with cedian-daemon beside its binary in Contents/MacOS (where the window looks for it first),
-# signed ad hoc so it runs on the Mac that built it. The Browser block is VS Code's own native
+# and the computer-use driver there too when one is built (CEDIAN_CUA_DRIVER, else
+# script/computer/build-driver's cache). Signed with script/computer/signing-identity when this Mac
+# has one, so macOS privacy grants survive rebuilds; ad hoc otherwise (grants reset per build). The Browser block is VS Code's own native
 # view, so no Chromium ships beside it.
 # Usage: script/vscode/build-mac <dir>
 set -euo pipefail
@@ -22,10 +24,28 @@ app="$(dirname "$dir")/VSCode-darwin-$arch/Cedian.app"
 # Signed beside the bundle's copy, then renamed over it in one step: macOS kills a daemon that
 # launchd or a window starts from a file being rewritten or not yet signed (Code Signature
 # Invalid), which is how a rebuild used to take the running daemon down.
+read -r identity keychain <<<"$("$repo/script/computer/signing-identity")"
+if [[ "$identity" == "-" ]]; then
+  echo "no local signing identity (script/computer/signing-identity create): signing ad hoc;" \
+    "Accessibility and Screen Recording grants will not survive the next build" >&2
+  sign=(codesign --force --sign -)
+else
+  sign=(codesign --force --keychain "$keychain" --sign "$identity")
+fi
 cp "$repo/daemon/target/release/cedian-daemon" "$app/Contents/MacOS/cedian-daemon.new"
-codesign --force --sign - "$app/Contents/MacOS/cedian-daemon.new"
+"${sign[@]}" "$app/Contents/MacOS/cedian-daemon.new"
 mv -f "$app/Contents/MacOS/cedian-daemon.new" "$app/Contents/MacOS/cedian-daemon"
+driver="${CEDIAN_CUA_DRIVER:-$HOME/Library/Caches/cedian/cua-driver/target-synara-r$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["synaraNativeRevision"])' "$repo/computer/cua-driver.json")/release/cua-driver}"
+if [[ -x "$driver" ]]; then
+  # Spawned by the app, so macOS attributes its Accessibility and Screen Recording use to Cedian.
+  cp "$driver" "$app/Contents/MacOS/cua-driver"
+  "${sign[@]}" --identifier dev.cedian.cua-driver "$app/Contents/MacOS/cua-driver"
+else
+  echo "no computer-use driver at $driver (script/computer/build-driver): the app ships without one" >&2
+  rm -f "$app/Contents/MacOS/cua-driver"
+fi
 # A build from before the native view carried the daemon's Chromium: it goes.
 rm -rf "$app/Contents/Resources/chromium"
-codesign --force --deep --sign - "$app"
+"${sign[@]}" --deep "$app"
+codesign -d -r- "$app" 2>&1 | sed -n 's/^designated => /designated requirement: /p'
 echo "built $app"

@@ -1,0 +1,7 @@
+{
+  "version": "0.28.2",
+  "source": "7fe7c33f741ee2dd5961ba80044d59f93b48ba47",
+  "synaraNativeRevision": 49,
+  "patchSha256": "45363db678412d241c58f9d4998f9c1f27d5a7d4928294307b0d4c9cb71de54c",
+  "rustVersion": "1.97.1"
+}

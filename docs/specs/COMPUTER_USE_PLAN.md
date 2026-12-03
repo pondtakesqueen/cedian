@@ -12,7 +12,7 @@ AGENTS.md: cedia is the agent; cedian never adds a tool that duplicates one of c
 
 | Piece | Repo | Synara source |
 | --- | --- | --- |
-| Patched native driver (build + pin + checksum) | cedia | `apps/desktop/patches/cua-driver/*`, `apps/desktop/scripts/provision-cua-driver.mjs`, `packages/shared/src/cuaDriverRelease.json` |
+| Patched native driver (build + pin + checksum), embedded in Cedian.app so the app holds the macOS grants | cedian (`computer/`, `script/computer/build-driver`) | `apps/desktop/patches/cua-driver/*`, `apps/desktop/scripts/provision-cua-driver.mjs`, `packages/shared/src/cuaDriverRelease.json` |
 | Driver host: spawn, socket protocol, cancel, orphan sweep | cedia | `apps/desktop/src/cuaDriverHost*.ts`, `cuaHostSocket.ts`, `cuaRuntimeOwnership.ts`, `packages/shared/src/cuaDriverProtocol.ts` |
 | Agent tools: windows (filtered by app), state, click (AXPress first), type, key, scroll, screenshot, paste | cedia | `apps/server/src/agentGateway/computerTools.ts`, `apps/server/src/computer/CuaComputerBackend.ts` |
 | Approval gate and audit log | cedia (decision) + cedian (card) | `computer/ComputerApprovalGate.ts`, `computerAuditLog.ts` |
@@ -31,7 +31,7 @@ AGENTS.md: cedia is the agent; cedian never adds a tool that duplicates one of c
 
 ## Phases and exit gates
 
-1. **Driver in cedia.** Provision the patched driver for arm64 from the pinned commit, verify checksums, sign with a stable identifier so TCC grants persist. Gate: the driver answers `check_permissions` and lists windows on this Mac.
+1. **Driver in cedian** (owner, 2026-12-03: cedia's computer tools are built on the cloud side; here only the driver build, its speed, signing and macOS permissions). Provision the patched driver for arm64 from the pinned commit, verify checksums, sign with a stable identifier so TCC grants persist. Gate: the driver answers `check_permissions` and lists windows on this Mac.
 2. **Tools in cedia.** The minimal tool set above behind cedia's permission modes; `/computer-use` per request. Gate: the Calculator task (`123 × 45`, Calculator already running) passes with the result read back.
 3. **Benchmark: ours vs Synara.** Same task, same model, three runs each, Synara Cua flavor built from source: provider turn, summed tool time, click batch, model requests, uncached input + output. Then a browser form and a sparse-AX app. "Good enough" = within 20% of Synara on tool time and no more model requests.
 4. **cedian surfaces.** Approval card, window preview block, Escape notice, Settings → Computer control setup.
@@ -61,3 +61,22 @@ What to take, in order:
    owner decides so.
 3. **Lock-screen updates**: Synara's Live Activity push needs a native iOS app; Cedian stays on
    Web Push (§6.5) unless a native app is decided.
+
+## Driver measurements (2026-12-03, no model)
+
+`script/computer/bench-driver.mjs <cua-driver> [--synara] --runs 10`: spawns `serve --embedded
+--socket` as Synara does, telemetry and update checks off (`CUA_DRIVER_RS_TELEMETRY_ENABLED=0`,
+`CUA_DRIVER_RS_UPDATE_CHECK=0`; stock Cua sends telemetry otherwise). Medians, two runs each,
+started from the Claude app (Screen Recording granted, Accessibility not):
+
+| Call | Stock 0.28.2 | Synara r49 |
+| --- | --- | --- |
+| spawn to socket (warm) | 54 ms | 54-80 ms |
+| check_permissions | 11 ms | 11 ms |
+| list_windows (all) | 6-9 ms | 7 ms |
+| list_apps (scans installed apps) | 454-467 ms | 454-456 ms |
+
+The read path is the same; the patch's gains are in AX reads and actions (get_window_state,
+AXPress clicks, bounded observation), which need Accessibility for the app that spawns the
+driver. That half of the bench (Calculator: C 1 2 3 × 4 5 =, read back 5535) runs once Cedian
+embeds and signs the driver and the owner grants it Accessibility.

@@ -1060,6 +1060,12 @@ Consolidated checklist; details in referenced sections.
 ## 14. Computer-Use Research Preview (macOS 26)
 
 Detail lives in `docs/specs/COMPUTER_USE_SPEC.md` (split out 2026-10-26).
+Driver (decided 2026-12-03, `docs/specs/COMPUTER_USE_PLAN.md`): Cua's MIT `cua-driver`, pinned
+and built from source with Synara's MIT native patch (`computer/`, `script/computer/build-driver`),
+embedded at `Cedian.app/Contents/MacOS/cua-driver` and spawned by Cedian over a socket, so the
+macOS grants belong to Cedian (open: the window's main process, as Synara does, or the launchd
+daemon, which macOS would list as its own entry `cedian-daemon`). Local builds sign with a stable local identity so grants survive
+rebuilds (`docs/specs/COMPUTER_USE_PERMISSIONS.md`). cedia's computer tools are built separately.
 Summary: cedia owns tool calls and reasoning; the daemon executes macOS
 Accessibility actions (`list_apps`, `get_app_state`, `click`, `type_text`,
 `press_key`, `scroll`, `screenshot`, `wait`); the UI shows permission status,
