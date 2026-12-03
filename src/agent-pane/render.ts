@@ -3,6 +3,7 @@
 // Markdown is drawn as elements (markdown.ts).
 import type { Item, ToolRow } from "./items.js";
 import { markdown } from "./markdown.js";
+import { workedFor } from "./work.js";
 
 export function renderItems(doc: Document, items: Item[]): HTMLElement {
   return new ItemsView(doc).update(items);
@@ -180,6 +181,17 @@ function renderItem(doc: Document, item: Item): HTMLElement {
       msg.append(bubble, acts);
       return msg;
     }
+    case "work": {
+      // Closed: a run's work is one line over its answer; opened, the run as "All tools" draws it.
+      const box = el(doc, "details", item.failed ? "work bad" : "work");
+      const line = el(doc, "summary", "wline");
+      line.append(el(doc, "span", "", workedFor(item.ms)));
+      if (item.failed) line.append(el(doc, "span", "side", `${item.failed} failed`));
+      const body = el(doc, "div", "wbody");
+      body.append(...item.items.map((inner) => labelled(renderItem(doc, inner), inner)));
+      box.append(line, body);
+      return box;
+    }
     case "think": {
       const think = el(doc, "details", "think");
       think.append(el(doc, "summary", "", thinkLabel(item)), el(doc, "div", "thinkbody", item.text));
@@ -262,6 +274,8 @@ export function itemLabel(item: Item): string {
       return `New session: ${item.text}`;
     case "user":
       return item.images > 0 ? `You, with ${item.images} ${item.images === 1 ? "image" : "images"}` : "You";
+    case "work":
+      return `${workedFor(item.ms)}${item.failed ? `, ${item.failed} failed` : ""}`;
     case "think":
       return item.streaming ? "cedia is thinking" : "cedia's thinking";
     case "answer":

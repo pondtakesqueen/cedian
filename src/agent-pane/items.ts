@@ -2,6 +2,7 @@
 // of tool calls is one line, a handoff is a divider, a receipt sums up its checks.
 import type { ResultSubtype } from "../protocol/cedia.js";
 import type { Block, ToolCall } from "./block.js";
+import type { WorkBlock } from "./work.js";
 
 export interface ToolRow {
   name: string;
@@ -27,6 +28,8 @@ export type Item =
   | { k: "think"; text: string; seconds: number | null; streaming: boolean }
   | { k: "answer"; text: string; streaming: boolean }
   | { k: "tools"; calls: ToolRow[]; running: boolean; failure: string | null; approve?: string }
+  /** A finished run's work folded into one line (work.ts); `items` are drawn when it opens. */
+  | { k: "work"; items: Item[]; ms: number | null; failed: number }
   | {
       k: "receipt";
       subtype: ResultSubtype;
@@ -84,16 +87,29 @@ export function withRuns(list: Item[], runs: readonly { id: string; prompt: stri
   });
 }
 
-export function items(blocks: Block[]): Item[] {
+export function items(blocks: (Block | WorkBlock)[]): Item[] {
   const out: Item[] = [];
-  let sessions = 0;
+  // The session the thread is on. A run that starts a session of the same role and model says
+  // nothing new: the divider marks a handoff mid-run or another role or model, not every turn
+  // ("code · faux/scripted" under each one, UI review 2026-12-03).
+  let on = "code";
+  let model: string | undefined;
+  let between = true;
   for (const block of blocks) {
     switch (block.kind) {
+      case "work": {
+        const inner = items(block.blocks);
+        const failed = inner.reduce((n, i) => n + (i.k === "tools" ? i.calls.filter((c) => c.failed).length : 0), 0);
+        out.push({ k: "work", items: inner, ms: block.ms, failed });
+        break;
+      }
       case "session":
-        // The first session is the thread itself; a later one is a handoff or another role.
-        if (sessions++ > 0 || block.role !== "code") {
+        if (block.role !== on || (model !== undefined && block.model !== model) || (model !== undefined && !between)) {
           out.push({ k: "divider", text: `${block.role} · ${block.model}` });
         }
+        on = block.role;
+        model = block.model;
+        between = false;
         break;
       case "user":
         out.push({ k: "user", text: shownText(block.text), images: block.images.length });
@@ -123,6 +139,7 @@ export function items(blocks: Block[]): Item[] {
         break;
       }
       case "result": {
+        between = true;
         const evidence = block.evidence;
         const unverified = (evidence?.unverified.length ?? 0) + (evidence?.flags?.length ?? 0);
         const before = out[out.length - 1];
