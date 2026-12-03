@@ -43,6 +43,8 @@ The fork is not checked in. `vscode/` holds what Cedian changes, and
   workbench readiness. `0024` adds the warm handoff path. `0026` keeps
   close confirmations on the visible project. `0027` puts local project
   workbenches and their Browser blocks in separate views of one macOS window.
+  `0035` makes the Command Palette's and Quick Open's plain rows 28px, after
+  Synara's palette (its measure only); `workbench.css` sets the matching line-height.
 - `vscode/product.json`: keys merged over VS Code's (`null` removes one):
   the Cedian names, bundle id `dev.cedian.app`, URL protocol `cedian`, Open
   VSX as the gallery, no voice or agents telemetry endpoints.

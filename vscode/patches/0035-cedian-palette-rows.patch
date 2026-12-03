@@ -1,0 +1,15 @@
+diff --git a/src/vs/platform/quickinput/browser/quickInputList.ts b/src/vs/platform/quickinput/browser/quickInputList.ts
+index 768fa41..7de652a 100644
+--- a/src/vs/platform/quickinput/browser/quickInputList.ts
++++ b/src/vs/platform/quickinput/browser/quickInputList.ts
+@@ -278,7 +278,9 @@ class QuickInputItemDelegate implements IListVirtualDelegate<IQuickPickElement>
+ 		if (element instanceof QuickPickSeparatorElement) {
+ 			return 30;
+ 		}
+-		return element.saneDetail ? 44 : 22;
++		// Cedian: 28px rows, after Synara's palette (github.com/Emanuele-web04/synara, MIT; the
++		// measure, not its code); the row's line-height in workbench.css matches.
++		return element.saneDetail ? 44 : 28;
+ 	}
+ 
+ 	getTemplateId(element: IQuickPickElement): string {

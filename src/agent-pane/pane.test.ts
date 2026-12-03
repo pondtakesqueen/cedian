@@ -300,24 +300,35 @@ describe("agent pane", () => {
     expect(card.textContent).toContain("Fetching from origin…");
     emit({ kind: "git", thread: "t-1", fetched: true, state: { Ok: { branch: "fix-login", base: "origin/main", ahead: 2, behind: 1, upstream: null, unpushed: 2, changed: 1 } } });
     expect(pane.root.querySelector(".card.git")!.textContent).not.toContain("Fetching");
+    // One button for the next step (Synara's git control): uncommitted files, so Commit; the rest
+    // wait under the chevron.
+    const card2 = () => pane.root.querySelector(".card.git")!;
+    expect(card2().querySelector(".quick-main")!.textContent).toBe("Commit");
+    expect(buttons(pane.root, "Push")).toHaveLength(0);
+    card2().querySelector<HTMLButtonElement>(".quick-more")!.click();
+    expect([...card2().querySelectorAll(".quick-menu button")].map((b) => b.textContent)).toEqual(["Pull", "Push", "Push & open PR", "Source Control"]);
     buttons(pane.root, "Push")[0]!.click();
     expect(last()).toEqual({ op: "git_action", cwd: "/r", thread: "t-1", action: "push" });
+    expect(card2().querySelector(".quick-menu")).toBeNull();
     expect(buttons(pane.root, "Pushing…")[0]!.disabled).toBe(true);
     // A plain read mid-push keeps the push's button busy.
     emit({ kind: "git", thread: "t-1", state: { Ok: { branch: "fix-login", base: "origin/main", ahead: 2, behind: 1, upstream: null, unpushed: 2, changed: 1 } } });
     expect(buttons(pane.root, "Pushing…")[0]!.disabled).toBe(true);
     emit({ kind: "git", thread: "t-1", after: "push", state: { Ok: { branch: "fix-login", base: "origin/main", ahead: 2, behind: 1, upstream: "origin/fix-login", unpushed: 0, changed: 1 } } });
+    card2().querySelector<HTMLButtonElement>(".quick-more")!.click();
     expect(buttons(pane.root, "Push")).toHaveLength(0);
     expect(buttons(pane.root, "Pull")).toHaveLength(1);
     buttons(pane.root, "Source Control")[0]!.click();
     expect(sc).toEqual(["/r/.cedian/worktrees/a"]);
     // Commit from the card drafts the message as the receipt's Commit does.
-    pane.root.querySelector<HTMLButtonElement>(".card.git button.primary")!.click();
+    card2().querySelector<HTMLButtonElement>(".quick-main")!.click();
     expect(last()).toEqual({ op: "commit_draft", cwd: "/r/.cedian/worktrees/a", thread: "t-1" });
     expect(pane.root.textContent).toContain("Drafting the commit message");
     // A rebase left part way: no Pull or Push, and the card says why.
     emit({ kind: "git", thread: "t-1", state: { Ok: { branch: "fix-login", base: "origin/main", ahead: 2, behind: 1, upstream: "origin/fix-login", unpushed: 0, changed: 1, rebasing: true, fetch_error: "git fetch: no answer in 120 s" } } });
     expect(buttons(pane.root, "Pull")).toHaveLength(0);
+    expect(pane.root.querySelector(".card.git .quick-main")?.textContent).toBe("Finish rebase");
+    expect(pane.root.querySelector<HTMLButtonElement>(".card.git .quick-main")?.disabled).toBe(true);
     expect(pane.root.querySelector(".card.git")?.textContent).toContain("A rebase stopped part way");
     expect(pane.root.querySelector(".card.git")?.textContent).toContain("Couldn't fetch");
     // A folder outside git says so in the card.
@@ -1295,6 +1306,25 @@ describe("agent pane answers", () => {
 });
 
 describe("agent pane cards", () => {
+  it("leads the Git card with Push & open PR, then View PR once the thread has one", () => {
+    const urls: string[] = [];
+    const { pane, emit, last } = setup({ openUrl: (u) => urls.push(u) });
+    emit({ kind: "threads", cwd: "/r", threads: [info({})] });
+    pane.openThread("t-1");
+    emit({ kind: "git", thread: "t-1", state: { Ok: { branch: "fix", base: "origin/main", ahead: 1, behind: 0, upstream: null, unpushed: 1, changed: 0 } } });
+    pane.root.querySelector<HTMLButtonElement>(".chip.git")!.click();
+    const main = () => pane.root.querySelector<HTMLButtonElement>(".card.git .quick-main")!;
+    expect(main().textContent).toBe("Push & open PR");
+    main().click();
+    expect(last()).toEqual({ op: "pr_check", cwd: "/r", thread: "t-1" });
+    expect(pane.root.querySelector(".card.ship")?.textContent).toContain("Checking where the PR would go");
+    emit({ kind: "threads", cwd: "/r", threads: [info({ pr: { number: 3, url: "https://github.com/o/r/pull/3", state: "open", ci: "passing", conflict: false, review: null, fixing: false } })] });
+    emit({ kind: "git", thread: "t-1", state: { Ok: { branch: "fix", base: "origin/main", ahead: 1, behind: 0, upstream: "origin/fix", unpushed: 0, changed: 0 } } });
+    expect(main().textContent).toBe("View PR");
+    main().click();
+    expect(urls).toEqual(["https://github.com/o/r/pull/3"]);
+  });
+
   it("offers one Commit: the Git card's goes while the commit card under the turn shows", () => {
     const { pane, emit } = setup();
     emit({ kind: "welcome", daemon: "0", cedia: { Ok: { name: "cedia", version: "1", protocol: "x", capabilities: ["commit"] } } } as Notice);

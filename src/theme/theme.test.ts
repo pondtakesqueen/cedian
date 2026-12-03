@@ -23,11 +23,12 @@ describe("Warm & Lime", () => {
     expect(workbenchColors("dark")["editor.selectionBackground"]).toBe("#6FB0FF47");
   });
 
-  it("marks the palette's and a menu's row in the accent, the editor header on the app's ground", () => {
+  it("marks the palette's and a menu's row in the neutral selection, the editor header on the app's ground", () => {
     for (const a of ["dark", "light"] as const) {
       const c = workbenchColors(a);
-      expect(c["quickInputList.focusBackground"]).toBe(`${TOKENS[a].accent}29`);
-      expect(c["menu.selectionBackground"]).toBe(`${TOKENS[a].accent}29`);
+      expect(c["quickInputList.focusBackground"]).toBe(TOKENS[a].sel);
+      expect(c["menu.selectionBackground"]).toBe(TOKENS[a].sel);
+      expect(c["list.highlightForeground"]).toBe(TOKENS[a]["accent.text"]);
       expect(c["editorGroupHeader.tabsBackground"]).toBe(TOKENS[a].app);
     }
   });
@@ -48,6 +49,14 @@ describe("Warm & Lime", () => {
       expect(ratio(c["activityBarBadge.foreground"]!, c["activityBarBadge.background"]!), `${a} badge`).toBeGreaterThanOrEqual(4.5);
       for (const n of [1, 2, 3]) expect(ratio(c[`editorBracketHighlight.foreground${n}`]!, TOKENS[a].code), `${a} bracket ${n}`).toBeGreaterThanOrEqual(4.5);
     }
+  });
+
+  it("fills no large surface with full lime in dark, as Synara's dark theme does", () => {
+    const c = workbenchColors("dark");
+    for (const id of ["button.background", "button.hoverBackground", "activityBarBadge.background", "quickInputList.focusBackground", "menu.selectionBackground"])
+      expect(c[id], id).not.toBe(TOKENS.dark.accent);
+    expect(TOKENS.dark["accent.fill"]).toBe("#3B490F");
+    expect(c["button.foreground"]).toBe(TOKENS.dark.accent);
   });
 
   it("sets no window selection colour, which restyles whole subtrees on every focus change", () => {

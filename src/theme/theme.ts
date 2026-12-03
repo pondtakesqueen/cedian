@@ -49,10 +49,10 @@ export function workbenchColors(appearance: Appearance): Record<string, string> 
     "activityBar.inactiveForeground": t["text.faint"],
     "activityBar.border": t.line,
     "activityBar.activeBorder": t.accent,
-    // A fill under text takes accent.text and the app colour on it, as the agent pane's primary
-    // button does, at 4.5:1 or more in both appearances.
-    "activityBarBadge.background": t["accent.text"],
-    "activityBarBadge.foreground": t.app,
+    // A fill under text takes accent.fill and accent.on, as the agent pane's primary button does:
+    // a dim lime with lime text in dark (Synara's way), dark green with white in light.
+    "activityBarBadge.background": t["accent.fill"],
+    "activityBarBadge.foreground": t["accent.on"],
     "sideBar.background": appearance === "light" ? t.frame : t.app,
     "sideBar.foreground": t.text,
     "sideBar.border": t.line,
@@ -127,9 +127,9 @@ export function workbenchColors(appearance: Appearance): Record<string, string> 
     "dropdown.background": t.field,
     "dropdown.border": t.line,
     "dropdown.foreground": t.text,
-    "button.background": t["accent.text"],
-    "button.foreground": t.app,
-    "button.hoverBackground": alpha(t["accent.text"], 85),
+    "button.background": t["accent.fill"],
+    "button.foreground": t["accent.on"],
+    "button.hoverBackground": t["accent.fill.hover"],
     "button.secondaryBackground": t.raised,
     "button.secondaryForeground": t.text,
     "button.secondaryHoverBackground": t.sel,
@@ -143,11 +143,13 @@ export function workbenchColors(appearance: Appearance): Record<string, string> 
     "list.focusAndSelectionOutline": t.accent,
     "list.highlightForeground": t["accent.text"],
     "quickInput.background": t.raised,
-    "quickInputList.focusBackground": alpha(t.accent, 16),
+    // The palette's and a menu's row in the neutral selection, as Synara's: the lime is for the
+    // letters that matched (list.highlightForeground), not a wash over the whole row.
+    "quickInputList.focusBackground": t.sel,
     "quickInputList.focusForeground": t.text,
     "menu.background": t.raised,
     "menu.foreground": t.text,
-    "menu.selectionBackground": alpha(t.accent, 16),
+    "menu.selectionBackground": t.sel,
     "menu.selectionForeground": t.text,
     "menu.border": t.line,
     "scrollbarSlider.background": alpha(t["text.muted"], 30),
