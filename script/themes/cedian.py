@@ -17,6 +17,16 @@ def rgba(r, g, b, a):
     return f"#{r:02X}{g:02X}{b:02X}{round(255 * a):02X}"
 
 
+def mix(base, color, amount):
+    """`amount` of `color` over `base`, both #RRGGBB, as an opaque #RRGGBB."""
+    a = [int(base[i:i + 2], 16) for i in (1, 3, 5)]
+    b = [int(color[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#" + "".join(f"{round(x + (y - x) * amount):02X}" for x, y in zip(a, b))
+
+
+DARK_ACCENT = "#C6F432"
+
+
 TOKENS = {
     "dark": {
         "frame": "#151412", "app": "#1C1B19", "sheet": "#252421", "raised": "#2C2B28",
@@ -24,7 +34,14 @@ TOKENS = {
         "hover": rgba(255, 248, 235, 0.045), "sel": rgba(255, 248, 235, 0.075),
         "line": rgba(255, 248, 235, 0.07), "line.strong": rgba(255, 248, 235, 0.13),
         "text": "#EDEBE5", "text.muted": "#ADA99F", "text.faint": "#99958B",
-        "accent": "#C6F432", "accent.text": "#C6F432", "diff.add": "#7BD88F",
+        "accent": DARK_ACCENT, "accent.text": DARK_ACCENT,
+        # A filled accent (a primary button, a badge) as Synara's dark theme draws one
+        # (github.com/Emanuele-web04/synara, MIT; the idea, not its code): the accent mixed into
+        # black, the accent's text on it. Full lime stays for text, strokes and focus rings only,
+        # so no large surface is lit up (owner, 2026-12-03: "the lime is too strong").
+        "accent.fill": mix("#000000", DARK_ACCENT, 0.3), "accent.fill.hover": mix("#000000", DARK_ACCENT, 0.36),
+        "accent.on": DARK_ACCENT,
+        "diff.add": "#7BD88F",
         "working": "#6FB0FF",
         "failed": "#FF7A66", "warn": "#E8B931",
         # Syntax hues past the four the spec names, kept low in chroma so lime stays the accent.
@@ -37,7 +54,10 @@ TOKENS = {
         "hover": rgba(25, 25, 25, 0.04), "sel": rgba(25, 25, 25, 0.065),
         "line": rgba(25, 25, 25, 0.08), "line.strong": rgba(25, 25, 25, 0.14),
         "text": "#191919", "text.muted": "#555555", "text.faint": "#6B6B6B",
-        "accent": "#5E8A00", "accent.text": "#4F7500", "diff.add": "#2F7D3F",
+        "accent": "#5E8A00", "accent.text": "#4F7500",
+        # Light keeps its dark green fill with white on it: at 4.5:1 it never glared.
+        "accent.fill": "#4F7500", "accent.fill.hover": "#5E8A00", "accent.on": "#FFFFFF",
+        "diff.add": "#2F7D3F",
         "working": "#1B63BE", "failed": "#C23A22", "warn": "#8F5D00",
         "function": "#4A4FC4", "type": "#00796B", "tag": "#B23A1E", "constant": "#8F5D00",
         "ansi.magenta": "#8A3FC9", "ansi.cyan": "#007C8A",
