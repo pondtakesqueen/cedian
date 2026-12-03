@@ -42,6 +42,12 @@ import { addRoot, desktopOf, rootsOf, type Desktop } from './settings/desktop.js
  */
 /** The tabs as the last window drew them (tabsFromCache). */
 const CACHE_KEY = 'cedian.projectTabs';
+/**
+ * How long the pointer rests on another project's tab before that project starts loading behind
+ * this one: long enough that a pointer crossing the bar loads nothing, short against the ~1 s a
+ * first visit takes. A press starts it at once.
+ */
+const PREWARM_DWELL_MS = 120;
 
 function updateBadge(button: Element, kind: 'needs' | 'working', count: number): void {
 	let badge = button.querySelector(`.count.${kind}`);
@@ -78,6 +84,9 @@ export class CedianProjectTabs extends Disposable implements IWorkbenchContribut
 	private row?: HTMLElement;
 	private list?: HTMLElement;
 	private readonly watched = new Set<string>();
+	/** Projects this window has asked to load ahead of a click; each is asked once. */
+	private readonly prewarmed = new Set<string>();
+	private prewarmTimer?: ReturnType<typeof setTimeout>;
 	private readonly wire: ReturnType<typeof CedianPanes.wire>;
 	/** What the last window drew, until the daemon has said what this one draws. */
 	private readonly cached: ProjectTab[] | undefined;
@@ -99,6 +108,7 @@ export class CedianProjectTabs extends Disposable implements IWorkbenchContribut
 			if (this.snapshotFrame !== undefined) {
 				mainWindow.cancelAnimationFrame(this.snapshotFrame);
 			}
+			clearTimeout(this.prewarmTimer);
 		}));
 		const current = this.current();
 		this.cached = current ? tabsFromCache(storage.get(CACHE_KEY, StorageScope.APPLICATION), current) : undefined;
@@ -230,6 +240,18 @@ export class CedianProjectTabs extends Disposable implements IWorkbenchContribut
 		await this.commands.executeCommand('cedian.showProject', root, clickedAt, scrollLeft);
 	}
 
+	/** Starts loading another project's workbench behind this one (vscode/patches/0032-cedian-prewarm-project-tab.patch). */
+	private prewarm(root: string): void {
+		clearTimeout(this.prewarmTimer);
+		this.prewarmTimer = undefined;
+		if (this.closing || this.prewarmed.has(root)) {
+			return;
+		}
+		this.prewarmed.add(root);
+		// A failed prewarm leaves the click to open the project and report what is wrong.
+		this.commands.executeCommand('cedian.prewarmProject', root).catch(() => this.prewarmed.delete(root));
+	}
+
 	/** Keep the closing project available for confirmation dialogs. */
 	private async close(tab: ProjectTab, tabs: readonly ProjectTab[]): Promise<void> {
 		const next = tab.on ? nextAfterClose(tabs, tab.root) : undefined;
@@ -237,6 +259,7 @@ export class CedianProjectTabs extends Disposable implements IWorkbenchContribut
 			return;
 		}
 		this.closing = true;
+		this.prewarmed.delete(tab.root);
 		const original = this.projects();
 		try {
 			this.writeProjects(withoutProject(this.projects(), tab.root));
@@ -390,13 +413,31 @@ export class CedianProjectTabs extends Disposable implements IWorkbenchContribut
 			if (closable) {
 				const x = append(button, $('span.close', { role: 'button', 'aria-label': `Close ${tab.name}`, title: 'Close project tab' }));
 				x.textContent = '×';
+				// Closing a tab never loads its project first.
+				x.addEventListener('pointerenter', () => {
+					clearTimeout(this.prewarmTimer);
+					this.prewarmTimer = undefined;
+				});
 				x.addEventListener('click', e => {
 					e.stopPropagation();
 					void this.close(tab, tabs);
 				});
 			}
+			if (!tab.on) {
+				button.addEventListener('pointerenter', () => {
+					clearTimeout(this.prewarmTimer);
+					this.prewarmTimer = setTimeout(() => this.prewarm(tab.root), PREWARM_DWELL_MS);
+				});
+				button.addEventListener('pointerleave', () => {
+					clearTimeout(this.prewarmTimer);
+					this.prewarmTimer = undefined;
+				});
+			}
 			button.addEventListener('mousedown', event => {
 				if (!tab.on && event.button === 0) {
+					if (!(event.target instanceof Element && event.target.closest('.close'))) {
+						this.prewarm(tab.root);
+					}
 					// A pointer switch can leave the editor focused in the workbench we are hiding.
 					event.preventDefault();
 				}
