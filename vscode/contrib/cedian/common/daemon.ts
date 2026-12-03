@@ -23,6 +23,24 @@ export function isOtherBuild(running: DaemonBuild | null | undefined, own: Daemo
 	return !running || running.exe !== own.exe || running.modified !== own.modified;
 }
 
+const installed = (exe: string) => exe.startsWith('/Applications/');
+
+/**
+ * Whether the window may stop the daemon that answered and start its own: another build (see
+ * `isOtherBuild`), and never the installed app's daemon from a build outside /Applications. A
+ * smoke test or a dev build that finds the person's daemon (its state dir unset, or a daemon too
+ * old to name its build) leaves it running; the installed app takes back its daemon from any build.
+ */
+export function mayTakeOver(running: DaemonBuild | null | undefined, own: DaemonBuild): boolean {
+	if (!isOtherBuild(running, own)) {
+		return false;
+	}
+	if (installed(own.exe) || running?.exe === own.exe) {
+		return true;
+	}
+	return !!running && !installed(running.exe);
+}
+
 /**
  * Whether a failed dial (`failures` before it, from 0) should start the daemon: the first one,
  * and every tenth after, in case the daemon started before has died.
