@@ -142,6 +142,11 @@
   16.7 ms, p95 16.8 ms, worst 18.6 ms, none over 25 ms; drawn in 209 ms.
   The gate found and 77c4037 fixed a thread opened in another root never
   starting
+- [x] The gate offline (2026-12-03): `--faux` runs it on cedia's scripted
+  model in a cedia home of its own (`test/smoke/gate-c-faux.mjs`), free and
+  with no network. Alone, `node test/smoke/gate-c-faux.mjs <cedian-daemon>
+  [cedia]` drives the daemon without a window, on Linux too: three threads
+  at once across two repos, each committed in its own worktree, in 4.7 s
 - [x] The agent pane keeps what it drew (`ItemsView`, 2026-10-29): a notice
   on a 10k-block thread drew all of it again (209 ms on the owner's Mac,
   1.0 s in headless Chromium on Linux); now only the items that changed
