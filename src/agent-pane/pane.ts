@@ -247,6 +247,10 @@ export class AgentPane {
   private itemsView: ItemsView;
   /** The thread `itemsView` holds, so another thread starts from nothing drawn. */
   private drawnThread?: string;
+  /** Each thread's scroll when it was left mid-way; one left at its end is not kept. */
+  private readonly places = new Map<string, number>();
+  /** The scroll to take the thread being opened back to, once it has caught up. */
+  private placeTo?: number;
   /** Cancels the frame that draws the streamed text waiting to be drawn. */
   private cancelStreamFrame?: () => void;
   private readonly queue: HTMLElement;
@@ -1419,6 +1423,13 @@ export class AgentPane {
     const d = this.doc;
     const parts: HTMLElement[] = [];
     if (this.drawnThread !== this.state.thread) {
+      // Where the person was reading in the thread they leave, and where to take them back to in
+      // the one they open: a thread left mid-way opened again at its end (UI review 2026-12-03).
+      if (this.drawnThread) {
+        if (nearBottom) this.places.delete(this.drawnThread);
+        else this.places.set(this.drawnThread, this.log.scrollTop);
+      }
+      this.placeTo = this.state.thread ? this.places.get(this.state.thread) : undefined;
       this.itemsView = new ItemsView(d);
       this.drawnThread = this.state.thread;
     }
@@ -1470,7 +1481,10 @@ export class AgentPane {
     if (this.rewinding && this.rewinding.thread === this.state.thread) parts.push(this.rewindCard(this.rewinding));
     if (this.state.error) parts.push(el(d, "div", "error bad", this.state.error));
     setChildren(this.log, parts);
-    if (nearBottom) this.log.scrollTop = this.log.scrollHeight;
+    if (this.placeTo !== undefined && this.state.caught) {
+      this.log.scrollTop = this.placeTo;
+      this.placeTo = undefined;
+    } else if (nearBottom || this.placeTo !== undefined) this.log.scrollTop = this.log.scrollHeight;
     this.findBar.refresh();
   }
 

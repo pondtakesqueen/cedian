@@ -17,40 +17,66 @@ export function stickToBottom(log: HTMLElement, Observer: typeof ResizeObserver 
   let atBottom = true;
   /** Where the person was reading: the scroll, and the message at the log's top with its offset. */
   let kept: { top: number; anchor?: Element; offset: number; width: number; height: number } | undefined;
+  /** When the person last touched the log: a scroll without input is the browser's. */
+  let touched = 0;
+  const touch = () => (touched = Date.now());
+  const restore = () => {
+    if (!kept) return;
+    // An anchor no longer in the log means other content (another thread): nothing to keep.
+    if (kept.anchor) {
+      if (kept.anchor.isConnected && log.contains(kept.anchor)) log.scrollTop += top(kept.anchor) - top(log) - kept.offset;
+    } else log.scrollTop = kept.top;
+  };
   const onScroll = () => {
     // Hidden (no size), or a size change the observer has not seen yet: the browser moved the
     // scroll, not the person.
     if (log.clientHeight === 0) return;
     if (kept && (log.clientWidth !== kept.width || log.clientHeight !== kept.height)) return;
+    // Back at the top in one step with no wheel, key or press: the log was taken out of the
+    // page and put back (the editor area relaid out as a file opened), which drops its scroll.
+    if (kept?.anchor?.isConnected && !atBottom && log.scrollTop === 0 && kept.top > log.clientHeight && Date.now() - touched > 400) {
+      restore();
+      return;
+    }
     atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < NEAR_BOTTOM;
     const anchor = atBottom ? undefined : anchorOf(log);
     kept = { top: log.scrollTop, anchor, offset: anchor ? top(anchor) - top(log) : 0, width: log.clientWidth, height: log.clientHeight };
   };
   log.addEventListener("scroll", onScroll, { passive: true });
+  for (const type of ["wheel", "keydown", "pointerdown", "touchstart"]) log.addEventListener(type, touch, { passive: true });
   const observer = new Observer(() => {
     if (log.clientHeight === 0) return;
     if (atBottom) log.scrollTop = log.scrollHeight;
-    else if (kept?.anchor?.isConnected && log.contains(kept.anchor)) log.scrollTop += top(kept.anchor) - top(log) - kept.offset;
-    else if (kept && log.scrollTop === 0 && kept.top > 0) log.scrollTop = kept.top;
+    else restore();
     if (kept) kept = { ...kept, top: log.scrollTop, width: log.clientWidth, height: log.clientHeight };
   });
   observer.observe(log);
   return () => {
     observer.disconnect();
     log.removeEventListener("scroll", onScroll);
+    for (const type of ["wheel", "keydown", "pointerdown", "touchstart"]) log.removeEventListener(type, touch);
   };
 }
 
 const top = (node: Element): number => node.getBoundingClientRect().top;
 
-/** The message at the log's top edge: the item (a child of the column or of a history batch) under it. */
-function anchorOf(log: HTMLElement): Element | undefined {
-  const doc = log.ownerDocument;
-  if (typeof doc.elementFromPoint !== "function") return undefined;
-  const box = log.getBoundingClientRect();
-  let node = doc.elementFromPoint(box.left + box.width / 2, box.top + 24);
-  while (node && node !== log && !(node.parentElement?.classList.contains("col") || node.parentElement?.classList.contains("history-batch"))) node = node.parentElement;
-  return node && node !== log && log.contains(node) ? node : undefined;
+/**
+ * The message at the log's top edge: the first item (a child of the column, or of one of its
+ * history batches) whose bottom is below that edge. A walk over the column's children and one
+ * batch's 64 at most, so it stays cheap on a 10k-block thread.
+ */
+export function anchorOf(log: HTMLElement): Element | undefined {
+  const edge = top(log);
+  const col = log.querySelector(".col");
+  if (!col) return undefined;
+  const below = (node: Element) => node.getBoundingClientRect().bottom > edge + 1;
+  for (const child of col.children) {
+    if (!below(child)) continue;
+    if (!child.classList.contains("history-batch")) return child;
+    for (const item of child.children) if (below(item)) return item;
+    return child;
+  }
+  return undefined;
 }
 
 /**
