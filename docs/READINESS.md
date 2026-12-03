@@ -304,7 +304,7 @@
   tried in the app 2026-11-06: float, corners, stash, expand, dock in both
   themes and Reduce Motion work; a stashed Browser's page over the Explorer is
   fixed, to check again; Float Thread did nothing with the agent pane as an
-  editor; spec §3.3, §4.4, §5.5). `src/blocks/layer.ts`
+  editor, fixed 2026-12-03 (the editor's pane had no float), to check again; spec §3.3, §4.4, §5.5). `src/blocks/layer.ts`
   floats a `Block` over the main window's editor area (so the side pane's
   composer stays clear): it rests in a corner, drags by its
   header and settles in the nearest corner or flings on (a pause before
