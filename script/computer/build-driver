@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Builds the computer-use driver Cedian ships: Cua's cua-driver at the commit computer/cua-driver.json
+# pins, with Synara's native patch (computer/cua-driver-synara-native.patch: AX attribute batching,
+# parallel sibling reads, bounded post-action observation, AXPress-first clicks, input guards).
+# Both are MIT (computer/CUA-LICENSE.txt, NOTICE). Prints the built binary's path.
+# Usage: script/computer/build-driver [--stock] [<cache dir>]
+#   --stock  builds Cua without the patch, to measure what the patch is worth.
+set -euo pipefail
+repo="$(cd "$(dirname "$0")/../.." && pwd)"
+stock=0
+if [[ "${1:-}" == "--stock" ]]; then stock=1; shift; fi
+cache="${1:-$HOME/Library/Caches/cedian/cua-driver}"
+pin="$repo/computer/cua-driver.json"
+field() { python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$pin" "$1"; }
+version="$(field version)"; source="$(field source)"; want_patch="$(field patchSha256)"
+patch="$repo/computer/cua-driver-synara-native.patch"
+if [[ "$(shasum -a 256 "$patch" | cut -c1-64)" != "$want_patch" ]]; then
+  echo "computer/cua-driver-synara-native.patch does not match its checksum in $pin" >&2
+  exit 1
+fi
+
+# Only the pinned commit enters the build: a sparse fetch, then an archive of libs/cua-driver.
+src="$cache/src"
+if [[ ! -d "$src/.git" ]]; then
+  git init -q "$src"
+  git -C "$src" remote add origin https://github.com/trycua/cua.git
+  git -C "$src" sparse-checkout set libs/cua-driver
+fi
+if ! git -C "$src" cat-file -e "$source^{commit}" 2>/dev/null; then
+  git -C "$src" fetch -q --depth 1 origin "$source"
+fi
+flavor="$([[ $stock == 1 ]] && echo stock || echo synara-r$(field synaraNativeRevision))"
+build="$cache/build-$version-$flavor"
+rm -rf "$build"
+mkdir -p "$build"
+git -C "$src" archive "$source" libs/cua-driver | tar -x -C "$build"
+if [[ $stock == 0 ]]; then
+  (cd "$build" && patch --batch --forward --quiet -p1 -i "$patch")
+fi
+rust="$build/libs/cua-driver/rust"
+grep -q "version = \"$version\"" "$rust/Cargo.toml" || { echo "Cua source is not $version" >&2; exit 1; }
+want_rust="$(field rustVersion)"
+if ! rustc --version | grep -q "^rustc $want_rust "; then
+  echo "note: $(rustc --version); the pin was built with $want_rust" >&2
+fi
+target="$cache/target-$flavor"
+(cd "$rust" && cargo build --release --locked --target-dir "$target" -p cua-driver >&2)
+echo "$target/release/cua-driver"
