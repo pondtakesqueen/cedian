@@ -153,13 +153,15 @@ function block(doc: Document, b: MdBlock): Node {
           doc.defaultView?.setTimeout(() => copy.classList.remove("done"), 1200);
         }, () => {});
       });
-      // Long lines scroll by default (an edge shadow says there is more); Wrap shows them whole.
+      // Long lines wrap by default, so nothing is cut at a narrow pane's edge (UI review 2026-12-03:
+      // a fade alone still hid the ends); Wrap off scrolls them, with an edge shadow for the rest.
+      pre.className = "wrap";
       const wrap = doc.createElement("button");
       wrap.className = "md-wrap";
       wrap.type = "button";
       wrap.title = "Wrap lines";
       wrap.setAttribute("aria-label", "Wrap lines");
-      wrap.setAttribute("aria-pressed", "false");
+      wrap.setAttribute("aria-pressed", "true");
       wrap.addEventListener("click", () => {
         const on = pre.classList.toggle("wrap");
         wrap.setAttribute("aria-pressed", String(on));

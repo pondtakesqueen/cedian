@@ -28,7 +28,8 @@ import { isBusy, newestFirst, statusLabel } from "./status.js";
 import { EFFORTS } from "../settings/cedia-settings.js";
 import { keyLabel } from "../keybindings/keybindings.js";
 import { approveApp, chosenModel, chosenPermission, desktopOf, type Desktop } from "../settings/desktop.js";
-import { nextViewMode, VIEW_MODES, viewModeOf, visibleBlocks, withoutTriage, type ViewMode } from "./view-modes.js";
+import { nextViewMode, VIEW_MODES, viewModeOf, withoutTriage, type ViewMode } from "./view-modes.js";
+import { foldWork } from "./work.js";
 import type { Block } from "./block.js";
 
 /** The thread a side chat is copied from: its id, its title, and the folder it works in. */
@@ -364,6 +365,10 @@ export class AgentPane {
     // A pane opened after the daemon's welcome still needs what this cedia offers (the cold-cache
     // question asks only when cedia can price the prompt).
     if (wire.welcome?.kind === "welcome") this.capabilities = "Ok" in wire.welcome.cedia ? wire.welcome.cedia.Ok.capabilities : [];
+    // The daemon sends its models, modes and the `desktop` key once, as a window connects: a pane
+    // made later (a floating thread, a side chat) asks again, or its composer has no model or
+    // permission to pick (UI review 2026-12-03).
+    if (wire.welcome) wire.request({ op: "settings" });
     if (host.draftSlot) wire.request({ op: "load_draft", cwd: host.cwd, slot: host.draftSlot });
     wire.request({ op: "threads", cwd: host.cwd });
     wire.request({ op: "commands", cwd: host.cwd });
@@ -1621,7 +1626,7 @@ export class AgentPane {
 
   /** The thread's items as drawn, its messages that started a run marked for Edit and Rewind. */
   private shownItems(): Item[] {
-    const list = items(visibleBlocks(withoutTriage(this.state.view.blocks as Block[]), this.viewMode));
+    const list = items(foldWork(withoutTriage(this.state.view.blocks as Block[]), this.viewMode));
     const marked = withRuns(list, this.rewritable() ? (this.state.info?.runs ?? []) : []);
     this.marks = new Map(marked.flatMap((i): [number, RunMark][] => (i.k === "user" && i.run ? [[i.run.n, i.run]] : [])));
     return marked;
@@ -2414,6 +2419,7 @@ export class AgentPane {
     }
     if (!this.state.thread) {
       const label = el(d, "label", "chip check");
+      label.title = "Start the thread in a new git worktree";
       const box = el(d, "input");
       box.type = "checkbox";
       box.checked = this.choices.worktree;

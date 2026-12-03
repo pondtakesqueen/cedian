@@ -286,6 +286,14 @@
 .cedian-agent-pane details > summary::-webkit-details-marker { display: none; }
 .cedian-agent-pane .think > summary { display: flex; align-items: center; gap: 6px; color: var(--cedian-text-faint); font-size: 13px; }
 .cedian-agent-pane .thinkbody { margin-top: 6px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--cedian-text-muted); font-size: 13px; border-left: 2px dashed var(--cedian-line-strong); padding-left: 12px; }
+/* A finished run's work folded to one line over its answer (work.ts, after Synara's "Worked for
+   1m 13s ›"): muted text and a chevron, no box, so the answer reads first; opened, the work sits
+   under it on a hairline. */
+.cedian-agent-pane .work > summary.wline { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 2px 6px; margin-left: -6px; border-radius: 8px; color: var(--cedian-text-faint); font-size: 13px; }
+.cedian-agent-pane .work > summary.wline:hover { color: var(--cedian-text-muted); background: var(--cedian-hover); }
+.cedian-agent-pane .work > summary.wline:focus-visible { outline: 2px solid var(--cedian-accent); outline-offset: 0; }
+.cedian-agent-pane .work > summary.wline .side { color: var(--cedian-failed); font-size: 12px; }
+.cedian-agent-pane .work > .wbody { display: flex; flex-direction: column; gap: var(--cedian-gap, 12px); margin: 8px 0 0 2px; padding-left: 12px; border-left: 1px solid var(--cedian-line-strong); }
 .cedian-agent-pane .tools { border-radius: 12px; background: var(--cedian-sheet); box-shadow: inset 0 0 0 1px var(--cedian-line); }
 .cedian-agent-pane .tools.fail { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cedian-failed) 40%, transparent); }
 .cedian-agent-pane .tline { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 7px 10px; color: var(--cedian-text-muted); font-size: 13px; border-radius: 12px; }
@@ -469,8 +477,13 @@
 .cedian-agent-pane .composer .pill.merged { gap: 3px; }
 .cedian-agent-pane .composer .pill.merged > svg.i-bolt { margin-left: 4px; width: 13px; height: 13px; }
 .cedian-agent-pane .composer .pill.merged > select[data-chip="effort"] { color: var(--cedian-text-faint); }
+/* Under 380 px the effort gives way (its bolt and level; the picker the chip opens still sets it)
+   and the model keeps a readable name: squeezed to 64 px and then shrunk, it read "Cl…" (UI review
+   2026-12-03). The worktree box keeps its box and drops its words. */
 @container agent-pane (max-width: 380px) {
-  .cedian-agent-pane .composer .pill.merged > select[data-chip="model"] { max-width: 64px; }
+  .cedian-agent-pane .composer .pill.merged > select[data-chip="effort"], .cedian-agent-pane .composer .pill.merged > svg.i-bolt { display: none; }
+  .cedian-agent-pane .composer .pill.merged > select[data-chip="model"] { max-width: 120px; min-width: 64px; }
+  .cedian-agent-pane .composer .chip.check > span { display: none; }
 }
 /* The model picker (model-picker.ts), after Synara's: the chip opens a panel over the composer's
    right end; the native selects inside the chip only take the menu keys. */
