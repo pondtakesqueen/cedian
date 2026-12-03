@@ -153,7 +153,18 @@ function block(doc: Document, b: MdBlock): Node {
           doc.defaultView?.setTimeout(() => copy.classList.remove("done"), 1200);
         }, () => {});
       });
-      pre.append(code, copy);
+      // Long lines scroll by default (an edge shadow says there is more); Wrap shows them whole.
+      const wrap = doc.createElement("button");
+      wrap.className = "md-wrap";
+      wrap.type = "button";
+      wrap.title = "Wrap lines";
+      wrap.setAttribute("aria-label", "Wrap lines");
+      wrap.setAttribute("aria-pressed", "false");
+      wrap.addEventListener("click", () => {
+        const on = pre.classList.toggle("wrap");
+        wrap.setAttribute("aria-pressed", String(on));
+      });
+      pre.append(code, wrap, copy);
       return pre;
     }
     case "list": {

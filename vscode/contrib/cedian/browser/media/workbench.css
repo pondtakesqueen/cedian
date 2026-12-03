@@ -177,6 +177,17 @@
 	opacity: 1;
 }
 .monaco-workbench.monaco-enable-motion .codicon-toolbar-more { transition: opacity var(--cedian-motion-focus, 120ms) var(--cedian-ease-out, ease-out); }
+/* A block header's icon actions (split, lock, ⋯) were about 20 px to hit (audit 2026-12-03): a
+   28 px target, the icon still 16 px. Their hover already names the action and its key. */
+.monaco-workbench .part.editor .editor-group-container .editor-actions .action-item > .action-label.codicon {
+	box-sizing: border-box;
+	min-width: 28px;
+	height: 28px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: 6px;
+}
 
 /* A block header's action with a label (the terminal's own title, "Test dev server") stays inside
    its slot. A side block's toolbar lets every action shrink to 22px so that no button is pushed off

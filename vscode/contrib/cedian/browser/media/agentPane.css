@@ -5,7 +5,10 @@
 .cedian-agent-pane .conn { padding: 4px 12px; font-size: 12px; color: var(--cedian-warn); background: var(--cedian-sheet); border-bottom: 1px solid var(--cedian-line); }
 .cedian-agent-pane .log { flex: 1 1 auto; overflow-y: auto; padding: 8px 0; }
 .cedian-agent-pane .conv .earlier { display: block; margin: 4px auto 8px; }
-.cedian-agent-pane .empty { padding: 24px 16px; color: var(--cedian-text-muted); text-align: center; }
+.cedian-agent-pane .empty { padding: 24px 16px; color: var(--cedian-text-muted); text-align: center; text-wrap: balance; }
+.cedian-agent-pane .starters { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 560px; margin: 0 auto; padding: 0 16px; }
+.cedian-agent-pane .starter { font: inherit; font-size: 13px; height: 28px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--cedian-field); color: var(--cedian-text-muted); box-shadow: inset 0 0 0 1px var(--cedian-line); cursor: pointer; }
+.cedian-agent-pane .starter:hover, .cedian-agent-pane .starter:focus-visible { color: var(--cedian-text); background: var(--cedian-raised); }
 .cedian-agent-pane .conv { padding: 8px 16px 12px; }
 .cedian-agent-pane :is(.col, .history-batch) { display: flex; flex-direction: column; gap: var(--cedian-gap, 12px); }
 .cedian-agent-pane .col { max-width: 680px; margin: 0 auto; }
@@ -23,9 +26,16 @@
 .cedian-agent-pane .ans li + li { margin-top: 2px; }
 .cedian-agent-pane .ans li > ul, .cedian-agent-pane .ans li > ol, .cedian-agent-pane .ans li > p { margin: 2px 0 0; }
 .cedian-agent-pane .ans code { font-family: var(--cedian-font-code); font-size: var(--cedian-code-size, 12px); padding: 1px 4px; border-radius: 4px; background: color-mix(in srgb, var(--cedian-text) 7%, transparent); }
-.cedian-agent-pane .ans pre { position: relative; padding: 10px 12px; border-radius: 8px; background: var(--cedian-sheet); box-shadow: inset 0 0 0 1px var(--cedian-line); overflow-x: auto; line-height: 1.5; }
+/* A code block that overflows shows a shadow at its right edge until it is scrolled to the end:
+   the first layer scrolls with the code and covers the second, which stays at the edge. */
+.cedian-agent-pane .ans pre { position: relative; padding: 10px 12px; border-radius: 8px; background: linear-gradient(to left, var(--cedian-sheet) 40%, transparent) right center / 32px 100% no-repeat local, linear-gradient(to left, color-mix(in srgb, var(--cedian-text) 14%, transparent), transparent) right center / 18px 100% no-repeat scroll, var(--cedian-sheet); box-shadow: inset 0 0 0 1px var(--cedian-line); overflow-x: auto; line-height: 1.5; }
 .cedian-agent-pane .ans pre code { padding: 0; background: none; white-space: pre; }
-.cedian-agent-pane .ans .md-copy { position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; border: 0; border-radius: 6px; background: var(--cedian-raised); color: var(--cedian-text-faint); opacity: 0; cursor: pointer; }
+.cedian-agent-pane .ans pre.wrap code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.cedian-agent-pane .ans .md-copy, .cedian-agent-pane .ans .md-wrap { position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; border: 0; border-radius: 6px; background: var(--cedian-raised); color: var(--cedian-text-faint); opacity: 0; cursor: pointer; }
+.cedian-agent-pane .ans .md-wrap { right: 32px; }
+.cedian-agent-pane .ans .md-wrap::before { content: "\21A9"; font-size: 12px; }
+.cedian-agent-pane .ans .md-wrap[aria-pressed="true"] { color: var(--cedian-text); }
+.cedian-agent-pane .ans pre:hover .md-wrap, .cedian-agent-pane .ans .md-wrap:focus-visible { opacity: 1; }
 .cedian-agent-pane .ans .md-copy::before { content: "\29C9"; font-size: 12px; }
 .cedian-agent-pane .ans .md-copy.done::before { content: "\2713"; color: var(--cedian-diff-add); }
 .cedian-agent-pane .ans pre:hover .md-copy, .cedian-agent-pane .ans .md-copy:focus-visible, .cedian-agent-pane .ans .md-copy.done { opacity: 1; }

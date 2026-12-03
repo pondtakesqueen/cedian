@@ -154,7 +154,10 @@ export class ThreadList {
     this.shown = this.host.current();
     const sections = threadSections(this.threads, this.search.value, Date.now(), this.host.cwd);
     if (sections.length === 0) {
-      this.body.replaceChildren(el(d, "div", "empty", this.search.value.trim() ? "No thread matches" : "No threads yet: start one with New thread"));
+      const empty = el(d, "div", "empty", this.search.value.trim() ? "No thread matches" : "No threads yet. Start one with ");
+      // The action's name stays on one line: it broke inside "New thread" (audit 2026-12-03).
+      if (!this.search.value.trim()) empty.append(el(d, "span", "action", "New thread"));
+      this.body.replaceChildren(empty);
       return;
     }
     this.body.replaceChildren(
