@@ -376,8 +376,8 @@
   stale ask is cancelled by a line instead of a kill; the editor waits 150 ms, not 250. On
   faux in the cloud, ask to answer through the daemon went from 69–103 ms to 6–7 ms
   (`node test/smoke/complete-serve.mjs <cedian-daemon> <cedia>`); the model's part is still
-  to be measured on the Mac (`bun evals/complete-bench.ts` in cedia). Pin moved to cedia-code#263's head 81a5183
-  (protocol f7bbaec7d3032cbc, `complete.serve`), to move to cedia main once it merges
+  to be measured on the Mac (`bun evals/complete-bench.ts` in cedia). Pin at cedia main bd405db (protocol
+  f7bbaec7d3032cbc, `complete.serve`; cedia-code#263 merged)
 - [ ] §13 gates: a11y, Thai, 3 error levels, telemetry off, legal review
   (2026-10-29, on the owner's Mac at cedian 9d14508 + the offline fix,
   cedia main b140712):
