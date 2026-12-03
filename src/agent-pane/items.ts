@@ -26,7 +26,7 @@ export type Item =
   | { k: "user"; text: string; images: number }
   | { k: "think"; text: string; seconds: number | null; streaming: boolean }
   | { k: "answer"; text: string; streaming: boolean }
-  | { k: "tools"; calls: ToolRow[]; running: boolean; failure: string | null }
+  | { k: "tools"; calls: ToolRow[]; running: boolean; failure: string | null; approve?: string }
   | {
       k: "receipt";
       subtype: ResultSubtype;
@@ -75,6 +75,8 @@ export function items(blocks: Block[]): Item[] {
         group.calls.push({ name: block.name, detail: detail(block), failed, running: block.state !== "done", ms: block.ms, exitCode: block.exit_code });
         group.running ||= block.state !== "done";
         if (failed && group.failure === null) group.failure = failure(block);
+        const app = failed ? unapprovedApp(block) : undefined;
+        if (app && group.approve === undefined) group.approve = app;
         break;
       }
       case "result": {
@@ -117,6 +119,16 @@ function detail(call: ToolCall): string {
     if (typeof value === "string") return value.split("\n")[0];
   }
   return "";
+}
+
+/**
+ * The app a computer call was refused for, when the owner can approve it: cedia's refusal names
+ * the allow rule, `computer(<app>)` (core/tools/computer.ts in cedia). Apps it never drives say
+ * "never driven" and name no rule.
+ */
+export function unapprovedApp(call: ToolCall): string | undefined {
+  if (call.name !== "computer") return undefined;
+  return /is not approved for computer use[\s\S]*allow computer\(([^()\n]+)\)/.exec(call.output ?? "")?.[1]?.trim() || undefined;
 }
 
 function failure(call: ToolCall): string {

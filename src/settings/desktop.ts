@@ -26,6 +26,9 @@ export interface Desktop {
   /** Creator mode (spec §3.10): cedia's runs get `--creator on`, so the agent may write and install
    * plugins of its own. Off unless the owner turns it on. */
   creator?: { enabled?: boolean };
+  /** Computer use (docs/specs/COMPUTER_USE_SPEC.md §10): off unless the owner turns it on. The app
+   * starts cua-driver; runs may drive only the apps listed, by name or bundle id. */
+  computer?: { enabled?: boolean; apps?: string[]; driver?: string };
   [key: string]: unknown;
 }
 
@@ -281,3 +284,25 @@ export function removeRoot(desktop: Desktop, primary: string, path: string, thre
 
 /** Whether the owner turned creator mode on (spec §3.10); anything but `true` is off. */
 export const creatorOn = (desktop: Desktop): boolean => desktop.creator?.enabled === true;
+
+/** Whether the owner turned computer use on; anything but `true` is off. */
+export const computerOn = (desktop: Desktop): boolean => desktop.computer?.enabled === true;
+
+/** The apps the agent may drive, as listed (names or bundle ids). */
+export const computerApps = (desktop: Desktop): string[] =>
+  (desktop.computer?.apps ?? []).filter((a): a is string => typeof a === "string" && a.trim() !== "");
+
+/** `desktop.computer` with `app` approved; a name with parentheses would break the allow rule. */
+export function approveApp(desktop: Desktop, app: string): NonNullable<Desktop["computer"]> | { error: string } {
+  const name = app.trim();
+  if (!name) return { error: "Type an app's name or bundle id" };
+  if (/[()]/.test(name)) return { error: "An app name cannot contain parentheses" };
+  const apps = computerApps(desktop);
+  const known = apps.some((a) => a.toLowerCase() === name.toLowerCase());
+  return { ...(desktop.computer ?? {}), apps: known ? apps : [...apps, name] };
+}
+
+/** `desktop.computer` without `app`. */
+export function removeApp(desktop: Desktop, app: string): NonNullable<Desktop["computer"]> {
+  return { ...(desktop.computer ?? {}), apps: computerApps(desktop).filter((a) => a !== app) };
+}

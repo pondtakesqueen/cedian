@@ -124,6 +124,31 @@ describe("settings window", () => {
     expect(box().checked).toBe(true);
   });
 
+  it("turns computer use on and keeps the apps the agent may drive in desktop.computer", () => {
+    const f = fake();
+    const view = new SettingsView(document, f.wire, { isGitRepo: async () => true });
+    view.show("computer");
+    f.emit({ kind: "settings", desktop: {}, path: "" });
+    const box = () => [...view.root.querySelectorAll("label")].find((l) => l.textContent?.startsWith("Computer use"))!.querySelector("input") as HTMLInputElement;
+    expect(box().checked).toBe(false);
+    box().checked = true;
+    box().dispatchEvent(new Event("change"));
+    expect(f.sent.at(-1)).toEqual({ op: "set_desktop", key: "computer", value: { enabled: true } });
+    f.emit({ kind: "settings", desktop: { computer: { enabled: true } }, path: "" });
+    const input = view.root.querySelector('input[placeholder="Notes or com.apple.Notes"]') as HTMLInputElement;
+    const add = () => [...view.root.querySelectorAll("button")].find((b) => b.textContent === "Add app")!;
+    input.value = "Notes(x)";
+    add().click();
+    expect(view.root.textContent).toContain("cannot contain parentheses");
+    input.value = " Notes ";
+    add().click();
+    expect(f.sent.at(-1)).toEqual({ op: "set_desktop", key: "computer", value: { enabled: true, apps: ["Notes"] } });
+    f.emit({ kind: "settings", desktop: { computer: { enabled: true, apps: ["Notes", "Maps"] } }, path: "" });
+    const remove = [...view.root.querySelectorAll("li")].find((li) => li.textContent?.startsWith("Notes"))!.querySelector("button")!;
+    remove.click();
+    expect(f.sent.at(-1)).toEqual({ op: "set_desktop", key: "computer", value: { enabled: true, apps: ["Maps"] } });
+  });
+
   it("edits cedia's model settings through set_cedia, and shows cedia's refusal", () => {
     const f = fake();
     const view = new SettingsView(document, f.wire, { isGitRepo: async () => true });

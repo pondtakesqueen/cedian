@@ -27,7 +27,7 @@ import { currentModel, isRunning, openState, queued, reduce, threadPermission, t
 import { isBusy, newestFirst, statusLabel } from "./status.js";
 import { EFFORTS } from "../settings/cedia-settings.js";
 import { keyLabel } from "../keybindings/keybindings.js";
-import { chosenModel, chosenPermission, desktopOf, type Desktop } from "../settings/desktop.js";
+import { approveApp, chosenModel, chosenPermission, desktopOf, type Desktop } from "../settings/desktop.js";
 import { nextViewMode, VIEW_MODES, viewModeOf, visibleBlocks, withoutTriage, type ViewMode } from "./view-modes.js";
 import type { Block } from "./block.js";
 
@@ -278,6 +278,13 @@ export class AgentPane {
     this.header = el(doc, "div", "head");
     this.log = el(doc, "div", "log");
     this.itemsView = new ItemsView(doc);
+    // A computer call refused for an app: its Allow button approves the app for later calls.
+    this.log.addEventListener("click", (e) => {
+      const app = (e.target as HTMLElement | null)?.closest<HTMLElement>("[data-approve-app]")?.dataset.approveApp;
+      if (!app) return;
+      const r = approveApp(this.desktop, app);
+      if (!("error" in r)) this.wire.request({ op: "set_desktop", key: "computer", value: r });
+    });
     this.log.setAttribute("role", "log");
     this.log.setAttribute("aria-live", "polite");
     this.unstick = stickToBottom(this.log);

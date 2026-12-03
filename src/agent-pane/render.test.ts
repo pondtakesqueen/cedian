@@ -76,3 +76,19 @@ describe("a long thread's log", () => {
     expect(view.root.querySelectorAll(".ubub")).toHaveLength(ItemsView.TAIL + 11);
   });
 });
+
+describe("a computer call refused for an unapproved app", () => {
+  const tool = (over: object) => ({ kind: "tool", call_id: "c", name: "computer", input: { action: "read", app: "Notes" }, permission: null, output: null, is_error: true, exit_code: null, started_at: null, ms: 3, state: "done", status: "completed", ...over }) as never;
+  it("offers Allow for the app cedia names, and nothing for an app it never drives", async () => {
+    const { items, unapprovedApp } = await import("./items");
+    const refused = tool({ output: "Notes is not approved for computer use in this session. The owner can approve it, or allow computer(com.apple.Notes)" });
+    expect(unapprovedApp(refused)).toBe("com.apple.Notes");
+    expect(unapprovedApp(tool({ output: "Terminal is never driven by an agent (secrets, terminals and system settings are off limits)" }))).toBeUndefined();
+    expect(unapprovedApp(tool({ name: "bash", output: "is not approved for computer use, allow computer(x)" }))).toBeUndefined();
+    const view = new ItemsView(document);
+    view.update(items([refused]));
+    const allow = view.root.querySelector<HTMLButtonElement>("[data-approve-app]")!;
+    expect(allow.dataset.approveApp).toBe("com.apple.Notes");
+    expect(allow.textContent).toBe("Allow com.apple.Notes for computer use");
+  });
+});

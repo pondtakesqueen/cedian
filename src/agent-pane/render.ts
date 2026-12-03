@@ -205,6 +205,14 @@ function renderItem(doc: Document, item: Item): HTMLElement {
         list.append(row);
       }
       if (item.failure) list.append(el(doc, "div", "fail-out m", item.failure));
+      if (item.approve) {
+        // The pane handles the click (pane.ts): it adds the app to desktop.computer.apps.
+        const allow = el(doc, "button", "btn small allow-app");
+        (allow as HTMLButtonElement).type = "button";
+        allow.dataset.approveApp = item.approve;
+        allow.textContent = `Allow ${item.approve} for computer use`;
+        list.append(allow);
+      }
       box.append(line, list);
       return box;
     }
