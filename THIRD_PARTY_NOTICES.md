@@ -7,8 +7,10 @@ original locations and/or in `daemon/` dependency manifests.
 - Rust crate dependencies: see `daemon/Cargo.lock`
 - TypeScript dependencies: see `package-lock.json`
 - Synara (https://github.com/Emanuele-web04/synara): MIT, Copyright (c) 2026
-  T3 Tools Inc. and Emanuele Di Pietro. The composer, the Threads sidebar and the
-  edited-files card follow its layout; no code is copied, the colours are Cedian's.
+  T3 Tools Inc. and Emanuele Di Pietro. The composer, the Threads sidebar, the
+  edited-files card, the Command Palette's measures, the Git card's one-button
+  control and the dark theme's filled accent (the accent mixed into black) follow
+  its layout or approach; no code is copied, the colours are Cedian's.
 
 Cedian.app also ships the npm packages of VS Code 1.143.1, listed with their
 licenses in the app's own `ThirdPartyNotices.txt`. `python3
