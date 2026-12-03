@@ -30,7 +30,7 @@ process.on("exit", () => {
   // The daemon this run's app started outlives the app: stopped with the run.
   if (process.env.CEDIAN_STATE_DIR !== ownState) return;
   try {
-    const pids = execFileSync("lsof", ["-t", join(ownState, "daemon.sock")], { encoding: "utf8" }).trim().split("\n").filter(Boolean);
+    const pids = execFileSync("lsof", ["-t", join(ownState, "daemon.sock")], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim().split("\n").filter(Boolean);
     for (const pid of pids) if (Number(pid) !== process.pid) process.kill(Number(pid), "SIGTERM");
   } catch {
     // No daemon was started, or it has gone.
