@@ -10,7 +10,6 @@
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { offline, repo } from "./gate-c-faux.mjs";
 
@@ -19,7 +18,8 @@ if (!daemonBin || !cediaBin) {
   console.error("usage: node test/smoke/complete-serve.mjs <cedian-daemon> <cedia>");
   process.exit(2);
 }
-const base = realpathSync(mkdtempSync(join(tmpdir(), "cedian-complete-serve-")));
+// Under /tmp: the daemon's socket path must stay under 104 bytes, and macOS's tmpdir() is long.
+const base = realpathSync(mkdtempSync(join("/tmp", "cedian-complete-serve-")));
 const root = repo(base, "app");
 writeFileSync(join(root, "math.js"), "function add(a, b) {\n  return \n}\n");
 const env = { ...process.env, ...offline(base, { app: root }), CEDIAN_CEDIA_BIN: cediaBin };
