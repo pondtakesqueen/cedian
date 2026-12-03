@@ -72,11 +72,21 @@ export function anchorOf(log: HTMLElement): Element | undefined {
   const below = (node: Element) => node.getBoundingClientRect().bottom > edge + 1;
   for (const child of col.children) {
     if (!below(child)) continue;
-    if (!child.classList.contains("history-batch")) return child;
-    for (const item of child.children) if (below(item)) return item;
+    if (!child.classList.contains("history-batch")) return within(child);
+    for (const item of child.children) if (below(item)) return within(item);
     return child;
   }
   return undefined;
+
+  /** An item taller than the screen (a long answer) is anchored by its paragraph at the edge: its own top moves little as it rewraps, the text under the edge a lot. */
+  function within(node: Element): Element {
+    for (let depth = 0; depth < 3 && node.getBoundingClientRect().top < edge; depth++) {
+      const inner = [...node.children].find(below);
+      if (!inner) break;
+      node = inner;
+    }
+    return node;
+  }
 }
 
 /**

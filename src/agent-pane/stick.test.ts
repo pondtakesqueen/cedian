@@ -138,3 +138,21 @@ describe("stickToBottom keeps the reading place", () => {
     expect(log.scrollTop).toBe(300);
   });
 });
+
+describe("anchorOf", () => {
+  it("anchors a long answer by its paragraph at the log's top edge", async () => {
+    const { anchorOf } = await import("./stick");
+    const log = document.createElement("div");
+    log.innerHTML = `<div class="conv"><div class="col"><div class="ubub">ask</div><div class="ans"><p id="a">one</p><p id="b">two</p><p id="c">three</p></div></div></div>`;
+    document.body.append(log);
+    const at = (top: number, bottom: number) => ({ top, bottom, left: 0, right: 100, width: 100, height: bottom - top, x: 0, y: top, toJSON() {} }) as DOMRect;
+    const place = (el: Element, top: number, bottom: number) => (el.getBoundingClientRect = () => at(top, bottom));
+    place(log, 100, 500);
+    place(log.querySelector(".ubub")!, -300, -200);
+    place(log.querySelector(".ans")!, -180, 900);
+    place(log.querySelector("#a")!, -180, 60);
+    place(log.querySelector("#b")!, 70, 300);
+    place(log.querySelector("#c")!, 310, 900);
+    expect(anchorOf(log)?.id).toBe("b");
+  });
+});
