@@ -149,10 +149,18 @@ export class ThreadList {
     this.root.remove();
   }
 
+  /** What the list drew last, so the same list is not drawn again. */
+  private drawn = "";
+
   private render(): void {
     const d = this.doc;
     this.shown = this.host.current();
     const sections = threadSections(this.threads, this.search.value, Date.now(), this.host.cwd);
+    // A running thread's list comes again every second or so: draw only when what shows changed,
+    // so the rows under the pointer (and the list's scroll) are left alone.
+    const drawn = JSON.stringify([this.shown, this.search.value.trim() !== "", sections]);
+    if (drawn === this.drawn) return;
+    this.drawn = drawn;
     if (sections.length === 0) {
       const empty = el(d, "div", "empty", this.search.value.trim() ? "No thread matches" : "No threads yet. Start one with ");
       // The action's name stays on one line: it broke inside "New thread" (audit 2026-12-03).
