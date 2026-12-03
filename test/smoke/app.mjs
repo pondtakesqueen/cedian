@@ -18,6 +18,26 @@ export function executable(app) {
   return `${app}/Contents/MacOS/${name}`;
 }
 
+/**
+ * A daemon state dir of this run's own, unless the script chose one: the app then starts its own
+ * daemon there instead of finding the person's. A test build that found the person's daemon
+ * stopped it and pointed their LaunchAgent at itself (daemonChannel.ts handOver), and the
+ * person's daemon went on running from the test build's folder.
+ */
+process.env.CEDIAN_STATE_DIR ??= mkdtempSync(join(tmpdir(), "cedian-smoke-state-"));
+const ownState = process.env.CEDIAN_STATE_DIR;
+/** Stops the daemon serving `state` (the one an app of this run started), if one is. */
+function stopDaemon(state) {
+  try {
+    const pids = execFileSync("lsof", ["-t", join(state, "daemon.sock")], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim().split("\n").filter(Boolean);
+    for (const pid of pids) if (Number(pid) !== process.pid) process.kill(Number(pid), "SIGTERM");
+  } catch {
+    // No daemon was started, or it has gone.
+  }
+}
+// The daemon this run's app started outlives the app: stopped with the run.
+process.on("exit", () => process.env.CEDIAN_STATE_DIR === ownState && stopDaemon(ownState));
+
 /** `opts.restore` reopens the windows recorded in `opts.user`, without an explicit folder. */
 export async function launch(app, settings = {}, opts = {}) {
   const scratch = mkdtempSync(join(tmpdir(), "cedian-smoke-"));
@@ -62,7 +82,22 @@ export async function launch(app, settings = {}, opts = {}) {
   const deadline = Date.now() + 60_000;
   while (Date.now() < deadline) {
     const window = electronApp.context().pages().find((page) => /\/workbench(?:-dev)?\.html(?:[?#]|$)/.test(page.url()));
-    if (window) return { electronApp, window, startedAt, folder, user };
+    if (window) {
+      // With a daemon of its own the app's close waited on it and never returned (2026-12-03, on
+      // the Mac): after 5 s the daemon is stopped, after 15 s the app's process.
+      const close = electronApp.close.bind(electronApp);
+      const state = process.env.CEDIAN_STATE_DIR;
+      electronApp.close = async () => {
+        const closing = close();
+        const settled = (ms) => Promise.race([closing.then(() => true, () => true), pause(ms).then(() => false)]);
+        if (await settled(5_000)) return closing;
+        stopDaemon(state);
+        if (await settled(10_000)) return closing;
+        electronApp.process().kill("SIGKILL");
+        await settled(5_000);
+      };
+      return { electronApp, window, startedAt, folder, user };
+    }
     await pause(25);
   }
   await electronApp.close();

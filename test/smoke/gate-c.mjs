@@ -8,14 +8,17 @@
 //    cedia runs), sampled every 2 s, peak and median;
 // 3. scroll 10k blocks @60fps in the live pane (scroll.mjs).
 // Runs a real model through the person's cedia (its default unless --model), so it costs a few
-// cents. Prints what it saw and a JSON summary (also to --out); exits 1 on any failure.
-// Usage: node test/smoke/gate-c.mjs <Cedian.app> [--model <ref>] [--shots <dir>] [--out file.json]
+// cents; --faux runs cedia's scripted model in a cedia home of its own instead (gate-c-faux.mjs):
+// free, offline, and the person's settings and threads untouched. Prints what it saw and a JSON
+// summary (also to --out); exits 1 on any failure.
+// Usage: node test/smoke/gate-c.mjs <Cedian.app> [--faux | --model <ref>] [--shots <dir>] [--out file.json]
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { launch, treeRssMb } from "./app.mjs";
+import { ASK, FAUX_MODEL, offline, repo as makeRepo, slug } from "./gate-c-faux.mjs";
 import { measureScroll } from "./scroll.mjs";
 
 const args = process.argv.slice(2);
@@ -25,7 +28,7 @@ const opt = (name) => {
   return i >= 0 ? args[i + 1] : undefined;
 };
 if (!app) {
-  console.error("usage: node test/smoke/gate-c.mjs <Cedian.app> [--model <ref>] [--shots <dir>] [--out file.json]");
+  console.error("usage: node test/smoke/gate-c.mjs <Cedian.app> [--faux | --model <ref>] [--shots <dir>] [--out file.json]");
   process.exit(2);
 }
 const shots = opt("--shots");
@@ -35,21 +38,10 @@ const log = (line) => console.log(`gate: ${line}`);
 
 // Two repositories of their own, real paths (macOS's temp dir is behind a symlink).
 const base = realpathSync(mkdtempSync(join(tmpdir(), "cedian-gate-c-")));
-const repo = (name) => {
-  const dir = join(base, name);
-  mkdirSync(dir);
-  writeFileSync(join(dir, "README.md"), `# ${name}\n`);
-  const git = (...a) => execFileSync("git", ["-C", dir, ...a], { encoding: "utf8" });
-  git("init", "-q", "-b", "main");
-  git("add", ".");
-  git("-c", "user.name=gate", "-c", "user.email=gate@cedian.invalid", "commit", "-q", "-m", "init");
-  return dir;
-};
-const appRepo = repo("app");
-const libRepo = repo("lib");
-
-/** cedia's project key for a root (`project_slug`). */
-const slug = (root) => root.replace(/^\//, "").replace(/[^A-Za-z0-9._-]+/g, "-") || "root";
+const appRepo = makeRepo(base, "app");
+const libRepo = makeRepo(base, "lib");
+const faux = args.includes("--faux");
+if (faux) Object.assign(process.env, offline(base, { app: appRepo, lib: libRepo }));
 
 /** One request to the daemon, answered by the first notice `want` accepts. */
 function ask(request, want) {
@@ -74,7 +66,7 @@ function ask(request, want) {
 }
 
 const PROMPT = [
-  "Open three threads now with open_thread, so they run at the same time, and do none of the work yourself:",
+  `${ASK} with open_thread, so they run at the same time, and do none of the work yourself:`,
   `1. title "App one", root ${appRepo}: append the line \`one\` to README.md and commit it.`,
   `2. title "Lib two", root ${libRepo}: append the line \`two\` to README.md and commit it.`,
   `3. title "Lib three", root ${libRepo}: create NOTES.md containing the line \`three\` and commit it.`,
@@ -100,7 +92,7 @@ try {
   // 1. The coordinator opens three threads.
   await window.waitForFunction(() => document.querySelector(".cedian-agent-pane.live select.threads option[value='@chat']"), null, { timeout: 30_000 });
   await pane.locator("select.threads").selectOption("@chat");
-  const model = opt("--model");
+  const model = faux ? FAUX_MODEL : opt("--model");
   if (model) await pane.locator('select[data-chip="model"]').selectOption(model);
   await pane.locator(".composer textarea").fill(PROMPT);
   await pane.locator(".composer textarea").press("Enter");
