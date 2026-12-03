@@ -42,6 +42,10 @@ pub struct Flags<'a> {
     /// The only sites the browser opens besides localhost (`--browser-sites`): the project's
     /// allowlist, when the run has the browser and this cedia can hold it to one.
     pub sites: Option<&'a [String]>,
+    /// The cua-driver's socket (`--computer`), when the owner turned computer use on and this
+    /// cedia can drive apps; `computer_allow` are the allow rules for the apps they approved.
+    pub computer: Option<&'a Path>,
+    pub computer_allow: &'a [String],
     /// Image files shown to the writer with the text (`--image`), when this cedia can.
     pub images: &'a [PathBuf],
     /// How long the writer's cached prompt lasts (`--cache-ttl`), when this cedia can set it.
@@ -521,6 +525,13 @@ impl Cedia {
                     sites.join(",")
                 };
                 command.args(["--browser-sites", &list]);
+            }
+        }
+        // The owner's apps, through the daemon's cua-driver (core/tools/computer.ts in cedia).
+        if let Some(socket) = flags.computer {
+            command.arg("--computer").arg(socket);
+            for rule in flags.computer_allow {
+                command.args(["--allow", rule]);
             }
         }
         if let Some(ttl) = flags.cache_ttl {

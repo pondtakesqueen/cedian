@@ -412,6 +412,7 @@
         "threads.fork",
         "threads.side",
         "usage",
+        "computer",
         "browser",
         "browser.sites",
         "threads.restore-json",

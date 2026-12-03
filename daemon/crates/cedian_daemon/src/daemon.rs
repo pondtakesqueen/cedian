@@ -72,6 +72,8 @@ pub struct Daemon {
     /// Each thread's latest run.
     by_thread: HashMap<String, RunId>,
     keep_awake: KeepAwake,
+    /// The cua-driver for computer use, started on the first run that has it.
+    computer: crate::computer::ComputerDriver,
     ledger: Ledger,
     /// Each thread's hunk decisions, under `<state dir>/review`.
     decisions: ThreadStore<cedian_review::Decisions>,
@@ -154,6 +156,7 @@ impl Daemon {
             runs: HashMap::new(),
             by_thread: HashMap::new(),
             keep_awake: KeepAwake::default(),
+            computer: crate::computer::ComputerDriver::new(state_dir),
             ledger: Ledger::new(state_dir),
             decisions: ThreadStore::new(state_dir, "review"),
             drafts: ComposerDrafts::new(state_dir),
@@ -2194,6 +2197,32 @@ impl Daemon {
             },
             None => (HashSet::new(), cwd),
         };
+        // Computer use: off until the owner turns it on (desktop.computer.enabled). A driver
+        // that cannot start leaves the run without the tool, and the log says why.
+        let computer = if daemon.offers(cedian_protocol::Capability::Computer) {
+            read_desktop(&settings_path(&daemon.home))
+                .map(|d| crate::computer::computer_settings(&d))
+                .unwrap_or_default()
+        } else {
+            Default::default()
+        };
+        let computer_allow = crate::computer::allow_rules(&computer.apps);
+        let computer_socket = computer
+            .enabled
+            .then(|| {
+                computer
+                    .driver
+                    .clone()
+                    .or_else(crate::computer::bundled_driver)
+            })
+            .flatten()
+            .and_then(|driver| match daemon.computer.ensure(&driver) {
+                Ok(socket) => Some(socket.to_path_buf()),
+                Err(error) => {
+                    log::warn!("computer use: {error}");
+                    None
+                }
+            });
         let can = |capability| daemon.offers(capability);
         // The project's page: the native view a window holds for it, through the bridge. A run
         // opens none; with no window holding one, it has no browser. Nor does a cedia that cannot
@@ -2218,6 +2247,8 @@ impl Daemon {
                 && read_desktop(&settings_path(&daemon.home)).is_ok_and(|d| creator_on(&d)),
             browser: page.as_deref(),
             sites: sites.as_deref(),
+            computer: computer_socket.as_deref(),
+            computer_allow: &computer_allow,
             cache_ttl: with
                 .cache_ttl
                 .filter(|_| can(cedian_protocol::Capability::CacheTtl)),
