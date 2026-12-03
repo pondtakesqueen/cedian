@@ -20,6 +20,9 @@ import { CURTAIN, LIFTING } from '../browser/blocks/curtain.js';
 CommandsRegistry.registerCommand('cedian.showProject', (accessor, root: string, clickedAt = Date.now(), scrollLeft?: number) =>
 	accessor.get(INativeHostService).showProjectTab(root, clickedAt, scrollLeft));
 
+CommandsRegistry.registerCommand('cedian.prewarmProject', (accessor, root: string) =>
+	accessor.get(INativeHostService).prewarmProjectTab(root));
+
 CommandsRegistry.registerCommand('cedian.closeProjectTab', (accessor, root: string, next?: string) =>
 	accessor.get(INativeHostService).closeProjectTab(root, next));
 

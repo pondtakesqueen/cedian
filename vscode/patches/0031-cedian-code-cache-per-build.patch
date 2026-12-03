@@ -1,0 +1,35 @@
+diff --git a/src/mainImpl.ts b/src/mainImpl.ts
+index a53f83eb..4d63b0d4 100644
+--- a/src/mainImpl.ts
++++ b/src/mainImpl.ts
+@@ -669,7 +669,12 @@ function getCodeCachePath(): string | undefined {
+ 		return undefined;
+ 	}
+ 
+-	return path.join(userDataPath, 'CachedData', commit);
++	// Every Cedian build carries VS Code's commit, so the commit alone would give every build one
++	// folder. Chromium then keeps a stale entry for a script whose URL another build used (the
++	// installed app's workbench.desktop.main.js) and compiles it from scratch in every window.
++	const cedianBuild = product.cedianVersion && product.date ? `-cedian-${product.cedianVersion}-${product.date.replace(/[^0-9A-Za-z]/g, '')}` : '';
++
++	return path.join(userDataPath, 'CachedData', `${commit}${cedianBuild}`);
+ }
+ 
+ async function mkdirpIgnoreError(dir: string | undefined): Promise<string | undefined> {
+diff --git a/src/vs/code/electron-utility/sharedProcess/contrib/codeCacheCleaner.ts b/src/vs/code/electron-utility/sharedProcess/contrib/codeCacheCleaner.ts
+index 5e7ebeae..ceaf5f15 100644
+--- a/src/vs/code/electron-utility/sharedProcess/contrib/codeCacheCleaner.ts
++++ b/src/vs/code/electron-utility/sharedProcess/contrib/codeCacheCleaner.ts
+@@ -23,7 +23,11 @@ export class CodeCacheCleaner extends Disposable {
+ 	) {
+ 		super();
+ 
+-		this.dataMaxAge = productService.quality !== 'stable'
++		// A Cedian build never reads another build's folder (src/mainImpl.ts getCodeCachePath), so
++		// one left a day is only disk: a build still running then has written its cache long before.
++		this.dataMaxAge = productService.cedianVersion
++			? 1000 * 60 * 60 * 24
++			: productService.quality !== 'stable'
+ 			? 1000 * 60 * 60 * 24 * 7 		// roughly 1 week (insiders)
+ 			: 1000 * 60 * 60 * 24 * 30 * 3; // roughly 3 months (stable)
+ 
