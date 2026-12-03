@@ -81,7 +81,12 @@ try {
   await page.setContent(`<style>html,body,main{height:100%;margin:0}main{display:flex;flex-direction:column}${css}</style><main></main>`);
   const s = connect(socket);
   await new Promise((r) => s.on("connect", r));
-  await page.exposeFunction("toDaemon", (line) => { s.write(line + "\n"); });
+  // What went each way, to tell a daemon that stopped sending from a pane that stopped drawing.
+  const seen = { acks: 0, kinds: {}, appended: 0, blocksText: 0, last: [] };
+  await page.exposeFunction("toDaemon", (line) => {
+    if (line.includes('"op":"ack"')) seen.acks++;
+    s.write(line + "\n");
+  });
   await page.evaluate(bundle);
   // Notices go to the page in the order they came, a batch at a time.
   let buffer = "";
@@ -91,7 +96,17 @@ try {
     buffer += chunk;
     const at = buffer.lastIndexOf("\n");
     if (at < 0) return;
-    queue.push(...buffer.slice(0, at).split("\n").filter(Boolean));
+    const lines = buffer.slice(0, at).split("\n").filter(Boolean);
+    for (const line of lines) {
+      const n = JSON.parse(line);
+      if (n.kind !== "text" && n.kind !== "blocks" && n.kind !== "status" && n.kind !== "caught") continue;
+      seen.kinds[n.kind] = (seen.kinds[n.kind] ?? 0) + 1;
+      if (n.kind === "text") seen.appended += n.append.length;
+      if (n.kind === "blocks") seen.blocksText = Math.max(seen.blocksText, ...n.blocks.filter((b) => b.kind === "text").map((b) => b.text.length), 0);
+      seen.last.push(n.kind === "text" ? `text#${n.index}+${n.append.length}` : n.kind === "blocks" ? `blocks@${n.from}x${n.blocks.length}` : n.kind === "status" ? `status:${n.status}` : n.kind);
+      if (seen.last.length > 12) seen.last.shift();
+    }
+    queue.push(...lines);
     buffer = buffer.slice(at + 1);
     pumping = pumping.then(async () => {
       const lines = queue;
@@ -110,6 +125,8 @@ try {
   const ended = await page.waitForFunction((end) => (document.querySelector(".log")?.textContent ?? "").includes(end), END, { timeout: 30_000 }).then(() => true, () => false);
   const endMs = Date.now() - sentAt;
   const drawn = await page.evaluate(() => document.querySelector(".log .ans:last-of-type, .log")?.textContent.length ?? 0);
+  const shown = await page.evaluate(() => globalThis.pane.state?.view?.blocks?.map((b) => `${b.kind}${b.streaming ? "*" : ""}:${b.text?.length ?? ""}`));
+  if (!ended) console.log(JSON.stringify({ seen, shown }));
   console.log(JSON.stringify({ ended, firstTextMs: firstText, endMs, drawnChars: drawn, charsPerSecond: Math.round((drawn / Math.max(1, endMs - Math.max(0, firstText))) * 1000) }));
   failed = !ended;
   s.destroy();

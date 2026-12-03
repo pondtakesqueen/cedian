@@ -73,7 +73,7 @@ try {
         if (n.kind === "text") text += n.append;
         else for (const b of n.blocks) if (b.kind === "text" && typeof b.text === "string") text = b.text;
         if (text && first === undefined) first = performance.now() - sentAt;
-        if (ack) send({ op: "ack", thread });
+        if (ack) { const delay = Number(process.env.ACK_DELAY ?? 0); if (delay) setTimeout(() => send({ op: "ack", thread }), delay); else send({ op: "ack", thread }); }
         if (text.includes(END)) resolve(true);
       }
     });
