@@ -304,7 +304,7 @@
   tried in the app 2026-11-06: float, corners, stash, expand, dock in both
   themes and Reduce Motion work; a stashed Browser's page over the Explorer is
   fixed, to check again; Float Thread did nothing with the agent pane as an
-  editor; spec §3.3, §4.4, §5.5). `src/blocks/layer.ts`
+  editor, fixed 2026-12-03 (the editor's pane had no float), to check again; spec §3.3, §4.4, §5.5). `src/blocks/layer.ts`
   floats a `Block` over the main window's editor area (so the side pane's
   composer stays clear): it rests in a corner, drags by its
   header and settles in the nearest corner or flings on (a pause before
@@ -376,8 +376,8 @@
   stale ask is cancelled by a line instead of a kill; the editor waits 150 ms, not 250. On
   faux in the cloud, ask to answer through the daemon went from 69–103 ms to 6–7 ms
   (`node test/smoke/complete-serve.mjs <cedian-daemon> <cedia>`); the model's part is still
-  to be measured on the Mac (`bun evals/complete-bench.ts` in cedia). Pin moved to cedia-code#263's head 81a5183
-  (protocol f7bbaec7d3032cbc, `complete.serve`), to move to cedia main once it merges
+  to be measured on the Mac (`bun evals/complete-bench.ts` in cedia). Pin at cedia main bd405db (protocol
+  f7bbaec7d3032cbc, `complete.serve`; cedia-code#263 merged)
 - [ ] §13 gates: a11y, Thai, 3 error levels, telemetry off, legal review
   (2026-10-29, on the owner's Mac at cedian 9d14508 + the offline fix,
   cedia main b140712):

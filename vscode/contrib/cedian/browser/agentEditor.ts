@@ -10,6 +10,7 @@ import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { URI } from '../../../../base/common/uri.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
+import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { IEditorOptions } from '../../../../platform/editor/common/editor.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -115,6 +116,7 @@ export class CedianAgentEditor extends EditorPane {
 		@IInstantiationService private readonly instantiationService: IInstantiationService,
 		@IContextKeyService private readonly contextKeyService: IContextKeyService,
 		@IEditorGroupsService private readonly editorGroups: IEditorGroupsService,
+		@ICommandService private readonly commands: ICommandService,
 	) {
 		super(CedianAgentEditor.ID, group, telemetryService, themeService, storageService);
 	}
@@ -163,6 +165,9 @@ export class CedianAgentEditor extends EditorPane {
 				}
 				return main.getGroups(GroupsOrder.MOST_RECENTLY_ACTIVE).find(g => g !== this.group) ?? SIDE_GROUP;
 			},
+			// As from the side pane: the thread floats over the main window and this pane goes on to a
+			// new one. Without it Float Thread, from the palette or the pane's button, did nothing here.
+			float: thread => { this.commands.executeCommand('cedian.floatThread', thread ?? null); },
 		}));
 		const wire = CedianPanes.wire(this.daemon.client);
 		// VS Code makes every element from the main window's document, a popped-out window's included.

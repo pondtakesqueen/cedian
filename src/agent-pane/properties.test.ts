@@ -67,7 +67,8 @@ describe("answer markdown, every input", () => {
       n++;
     }
     expect(n).toBe(54241);
-  });
+    // 54,241 drawings: 2.7 s on one CI runner and 5.07 s on another, over vitest's 5 s default.
+  }, 30_000);
 
   it("does the same for 3,000 random answers, and for every prefix of them as they stream", () => {
     const r = rng(1);
