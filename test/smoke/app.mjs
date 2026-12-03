@@ -18,6 +18,25 @@ export function executable(app) {
   return `${app}/Contents/MacOS/${name}`;
 }
 
+/**
+ * A daemon state dir of this run's own, unless the script chose one: the app then starts its own
+ * daemon there instead of finding the person's. A test build that found the person's daemon
+ * stopped it and pointed their LaunchAgent at itself (daemonChannel.ts handOver), and the
+ * person's daemon went on running from the test build's folder.
+ */
+process.env.CEDIAN_STATE_DIR ??= mkdtempSync(join(tmpdir(), "cedian-smoke-state-"));
+const ownState = process.env.CEDIAN_STATE_DIR;
+process.on("exit", () => {
+  // The daemon this run's app started outlives the app: stopped with the run.
+  if (process.env.CEDIAN_STATE_DIR !== ownState) return;
+  try {
+    const pids = execFileSync("lsof", ["-t", join(ownState, "daemon.sock")], { encoding: "utf8" }).trim().split("\n").filter(Boolean);
+    for (const pid of pids) if (Number(pid) !== process.pid) process.kill(Number(pid), "SIGTERM");
+  } catch {
+    // No daemon was started, or it has gone.
+  }
+});
+
 /** `opts.restore` reopens the windows recorded in `opts.user`, without an explicit folder. */
 export async function launch(app, settings = {}, opts = {}) {
   const scratch = mkdtempSync(join(tmpdir(), "cedian-smoke-"));

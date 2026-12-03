@@ -272,7 +272,9 @@ function handOver(oldExe: string | undefined, ownExe: string): void {
 	const args = escaped ? ['-TERM', '-f', '-x', escaped] : ['-TERM', '-x', 'cedian-daemon'];
 	execFile('pkill', args, () => {
 		const plist = join(homedir(), 'Library/LaunchAgents/dev.cedian.daemon.plist');
-		if (process.platform === 'darwin' && existsSync(plist)) {
+		// The LaunchAgent serves the default state dir: a window on another one (a test run's) took
+		// over only that dir's daemon, and must not point the person's login daemon at its build.
+		if (process.platform === 'darwin' && !process.env.CEDIAN_STATE_DIR && existsSync(plist)) {
 			execFile(ownExe, ['install'], error => {
 				if (error) {
 					console.error(`[cedian] could not reinstall the LaunchAgent: ${error.message}`);
