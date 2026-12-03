@@ -1423,8 +1423,18 @@ export class AgentPane {
       this.drawnThread = this.state.thread;
     }
     if (!this.state.thread) {
-      const hint = this.chat ? "Project chat: say what you want done, and the coordinator splits it up and opens a thread for each part" : "New thread: type what you want done below";
-      parts.push(el(d, "div", "empty", this.state.preparing ?? hint));
+      // A heading and a line under it, as Cursor's and Claude's new chats open, not one line of
+      // instructions that read as a placeholder (UI review 2026-12-03).
+      if (this.state.preparing) parts.push(el(d, "div", "empty", this.state.preparing));
+      else {
+        const empty = el(d, "div", "empty hero");
+        const project = this.host.cwd.split("/").filter(Boolean).pop() ?? this.host.cwd;
+        empty.append(
+          el(d, "div", "hero-title", this.chat ? "Project chat" : "What should we work on?"),
+          el(d, "div", "hero-sub", this.chat ? "Say what you want done: the coordinator splits it up and opens a thread for each part" : `cedia works in ${project}. Type below, or start with one of these.`),
+        );
+        parts.push(empty);
+      }
       // A few ways to start, so a new thread is more than one line in a blank pane (audit 2026-12-03).
       // Each fills the composer and leaves the sending to the person.
       if (!this.chat && !this.state.preparing && isEmpty(this.draft)) {

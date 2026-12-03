@@ -6,6 +6,9 @@
 .cedian-agent-pane .log { flex: 1 1 auto; overflow-y: auto; padding: 8px 0; }
 .cedian-agent-pane .conv .earlier { display: block; margin: 4px auto 8px; }
 .cedian-agent-pane .empty { padding: 24px 16px; color: var(--cedian-text-muted); text-align: center; text-wrap: balance; }
+.cedian-agent-pane .empty.hero { padding: 18vh 16px 16px; }
+.cedian-agent-pane .hero-title { color: var(--cedian-text); font-size: 20px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.3; }
+.cedian-agent-pane .hero-sub { margin-top: 6px; font-size: 13px; color: var(--cedian-text-muted); }
 .cedian-agent-pane .starters { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 560px; margin: 0 auto; padding: 0 16px; }
 .cedian-agent-pane .starter { font: inherit; font-size: 13px; height: 28px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--cedian-field); color: var(--cedian-text-muted); box-shadow: inset 0 0 0 1px var(--cedian-line); cursor: pointer; }
 .cedian-agent-pane .starter:hover, .cedian-agent-pane .starter:focus-visible { color: var(--cedian-text); background: var(--cedian-raised); }
