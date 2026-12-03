@@ -1111,6 +1111,76 @@ describe("agent pane header and composer", () => {
     expect(pane.root.querySelector(".card.turn")).toBeNull();
   });
 
+  describe("edit and rewind from a message", () => {
+    const runs = [{ id: "r1", prompt: "fix sum" }, { id: "r2", prompt: "add a test", permission: "workspace" }];
+    const result = { kind: "result", subtype: "success", text: "done", cost_usd: 0, turns: 1, wall_ms: 1000, evidence: null };
+    const open = (capabilities = ["threads.fork", "threads.restore-json"], over: Partial<ThreadInfo> = {}) => {
+      const s = setup();
+      s.emit({ kind: "welcome", daemon: "0", cedia: { Ok: { name: "cedia", version: "1", protocol: "x", capabilities } } } as Notice);
+      s.emit({ kind: "threads", cwd: "/r", threads: [info({ id: "t-1", runs, ...over } as Partial<ThreadInfo>)] });
+      s.pane.openThread("t-1");
+      s.emit({ kind: "blocks", thread: "t-1", from: 0, blocks: [{ kind: "user", text: "fix sum", images: [] }, result, { kind: "user", text: "add a test", images: [] }, result], run_cost: 0 } as Notice);
+      s.emit({ kind: "caught", thread: "t-1" } as never);
+      return s;
+    };
+    const msgs = (pane: AgentPane) => [...pane.root.querySelectorAll<HTMLElement>(".umsg")];
+    const act = (pane: AgentPane, n: number, which: string) => msgs(pane)[n - 1]!.querySelector<HTMLButtonElement>(`[data-act="${which}"]`)!;
+
+    it("offers Edit and Rewind on each message that started a run, from a cedia that forks and rewinds", () => {
+      expect(msgs(open().pane).map((m) => m.dataset.run)).toEqual(["1", "2"]);
+      expect(msgs(open(["threads.fork"]).pane)).toEqual([]);
+      expect(msgs(open(undefined, { status: "working", state: "working" } as Partial<ThreadInfo>).pane)).toEqual([]);
+    });
+
+    it("edits a message in the composer and sends it as a fork from just before its run", () => {
+      const { pane, sent } = open();
+      type(pane, "half a thought");
+      act(pane, 1, "edit").click();
+      expect(pane.composer.value).toBe("fix sum");
+      expect(pane.root.querySelector(".card.editing")?.textContent).toContain("Editing message 1");
+      // Escape gives the draft back.
+      pane.composer.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      expect(pane.composer.value).toBe("half a thought");
+      expect(pane.root.querySelector(".card.editing")).toBeNull();
+      act(pane, 1, "edit").click();
+      type(pane, "fix sum for negative numbers");
+      enter(pane);
+      expect(sent.at(-1)).toEqual({ op: "fork", cwd: "/r", thread: "t-1", run: "r1", text: "fix sum for negative numbers", permission: "workspace" });
+      expect(pane.root.querySelector(".card.editing")).toBeNull();
+    });
+
+    it("rewinds after asking, says why cedia refused, and goes past it with Rewind anyway", () => {
+      const { pane, sent, emit } = open();
+      act(pane, 2, "rewind").click();
+      const card = () => pane.root.querySelector<HTMLElement>(".card.rewind");
+      expect(card()?.textContent).toContain("Rewind to before message 2?");
+      buttons(card()!, "Rewind")[0]!.click();
+      expect(sent.at(-1)).toEqual({ op: "rewind", cwd: "/r", thread: "t-1", n: 2 });
+      emit({ kind: "rewound", cwd: "/r", thread: "t-1", n: 2, result: { error: "src/a.ts changed since the run that wrote it", force: true } } as Notice);
+      expect(card()?.textContent).toContain("changed since");
+      buttons(card()!, "Rewind anyway")[0]!.click();
+      expect(sent.at(-1)).toEqual({ op: "rewind", cwd: "/r", thread: "t-1", n: 2, force: true });
+      const before = sent.length;
+      emit({ kind: "rewound", cwd: "/r", thread: "t-1", n: 2, result: { run: "r2", restored: ["src/a.ts"] } } as Notice);
+      expect(card()).toBeNull();
+      // Drawn again from cedia's files, with the message's words back in the composer.
+      expect(sent.slice(before)).toContainEqual({ op: "open", cwd: "/r", thread: "t-1" });
+      expect(pane.composer.value).toBe("add a test");
+    });
+
+    it("cancels a rewind, and leaves a refusal that cannot be forced without its button", () => {
+      const { pane, sent, emit } = open();
+      act(pane, 1, "rewind").click();
+      buttons(pane.root.querySelector<HTMLElement>(".card.rewind")!, "Cancel")[0]!.click();
+      expect(pane.root.querySelector(".card.rewind")).toBeNull();
+      act(pane, 1, "rewind").click();
+      buttons(pane.root.querySelector<HTMLElement>(".card.rewind")!, "Rewind")[0]!.click();
+      emit({ kind: "rewound", cwd: "/r", thread: "t-1", n: 1, result: { error: "the session the run started in is gone" } } as Notice);
+      expect(buttons(pane.root.querySelector<HTMLElement>(".card.rewind")!, "Rewind")[0]!.disabled).toBe(true);
+      expect(sent.filter((r) => r.op === "rewind")).toHaveLength(1);
+    });
+  });
+
   it("opens Synara's model picker from the model chip: search, pick a model, pick an effort", () => {
     const { pane, emit, sent } = setup();
     emit({ kind: "choices", models: { default: "anthropic/opus", models: [{ ref: "anthropic/opus", label: "Opus 5.5", provider: "anthropic", available: true, contextWindow: 200000, effort: true, effortLevels: ["low", "high"] }, { ref: "anthropic/haiku", label: "Haiku 5.5", provider: "anthropic", available: true, contextWindow: 200000, effort: true, effortLevels: ["low", "high"] }, { ref: "openrouter/k", label: "Kimi K2", provider: "openrouter", available: true, contextWindow: 200000, effort: false }], modes: [] }, permissions: { default: "workspace", modes: [{ mode: "workspace", label: "Workspace", description: "" }] } });

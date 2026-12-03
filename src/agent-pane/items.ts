@@ -23,7 +23,7 @@ export interface Check {
 
 export type Item =
   | { k: "divider"; text: string }
-  | { k: "user"; text: string; images: number }
+  | { k: "user"; text: string; images: number; run?: RunMark }
   | { k: "think"; text: string; seconds: number | null; streaming: boolean }
   | { k: "answer"; text: string; streaming: boolean }
   | { k: "tools"; calls: ToolRow[]; running: boolean; failure: string | null; approve?: string }
@@ -40,6 +40,49 @@ export type Item =
       /** Files the run changed; null when cedia sent no evidence, as a run that changed and checked nothing. */
       changed: number | null;
     };
+
+/**
+ * The run a message of the person's started: its id (what edit and resend forks from), its
+ * number from 1 (what rewind goes back to, as `cedia threads show` counts them) and the prompt
+ * the thread recorded for it.
+ */
+export interface RunMark {
+  id: string;
+  n: number;
+  /** The message's words to edit: the recorded prompt, or the message's when the record was cut. */
+  text: string;
+}
+
+/** cedia keeps a run's prompt to this many characters (`core/run/thread.ts`). */
+const PROMPT_KEPT = 500;
+
+/**
+ * Marks each message of the person's that started one of the thread's `runs` with that run, so
+ * it can be edited and resent, or rewound to. A run starts at the thread's start or after a
+ * receipt, and its message holds the prompt the thread recorded (cut at 500 characters, and
+ * maybe after a lead cedia put first). Messages sent into a working run, and a handoff's
+ * carried task, start no run and stay unmarked. A message that matches nothing leaves the runs
+ * where they were, so one odd message costs its own buttons only.
+ */
+export function withRuns(list: Item[], runs: readonly { id: string; prompt: string }[]): Item[] {
+  if (runs.length === 0) return list;
+  const norm = (s: string) => s.replace(/\s+/g, " ").trim();
+  let next = 0;
+  let open = true;
+  return list.map((item) => {
+    if (item.k === "receipt") {
+      open = true;
+      return item;
+    }
+    if (item.k !== "user" || !open || next >= runs.length) return item;
+    const run = runs[next]!;
+    const prompt = norm(run.prompt);
+    if (!prompt || !norm(item.text).includes(prompt)) return item;
+    open = false;
+    next++;
+    return { ...item, run: { id: run.id, n: next, text: run.prompt.length < PROMPT_KEPT ? run.prompt : item.text } };
+  });
+}
 
 export function items(blocks: Block[]): Item[] {
   const out: Item[] = [];

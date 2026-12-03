@@ -170,7 +170,15 @@ function renderItem(doc: Document, item: Item): HTMLElement {
     case "user": {
       const bubble = el(doc, "div", "ubub", item.text);
       if (item.images > 0) bubble.append(el(doc, "span", "small", ` · ${item.images} ${item.images === 1 ? "image" : "images"}`));
-      return bubble;
+      if (!item.run) return bubble;
+      // A message that started a run: Edit (a new thread from just before it, sent again
+      // changed) and Rewind (this thread back to just before it). The pane takes the clicks.
+      const msg = el(doc, "div", "umsg");
+      msg.dataset.run = String(item.run.n);
+      const acts = el(doc, "div", "uacts");
+      acts.append(userAct(doc, "edit", "Edit", "Edit and resend from here, as a new thread"), userAct(doc, "rewind", "Rewind", "Rewind this thread to before this message: the conversation and the files"));
+      msg.append(bubble, acts);
+      return msg;
     }
     case "think": {
       const think = el(doc, "details", "think");
@@ -313,6 +321,14 @@ function meta(item: Extract<Item, { k: "receipt" }>): string {
   if (item.seconds !== null) parts.push(`${item.seconds}s`);
   parts.push(`$${item.costUsd.toFixed(2)}`);
   return parts.join(" · ");
+}
+
+function userAct(doc: Document, act: string, label: string, title: string): HTMLElement {
+  const b = el(doc, "button", "uact", label) as HTMLButtonElement;
+  b.type = "button";
+  b.dataset.act = act;
+  b.title = title;
+  return b;
 }
 
 function el(doc: Document, tag: string, cls: string, text?: string): HTMLElement {
