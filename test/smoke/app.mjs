@@ -27,7 +27,7 @@ export function executable(app) {
 process.env.CEDIAN_STATE_DIR ??= mkdtempSync(join(tmpdir(), "cedian-smoke-state-"));
 const ownState = process.env.CEDIAN_STATE_DIR;
 /** Stops the daemon serving `state` (the one an app of this run started), if one is. */
-function stopDaemon(state) {
+export function stopDaemon(state) {
   try {
     const pids = execFileSync("lsof", ["-t", join(state, "daemon.sock")], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim().split("\n").filter(Boolean);
     for (const pid of pids) if (Number(pid) !== process.pid) process.kill(Number(pid), "SIGTERM");

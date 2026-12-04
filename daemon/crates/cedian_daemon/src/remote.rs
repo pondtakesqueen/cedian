@@ -567,6 +567,9 @@ fn window(
         loop {
             match rx.try_recv() {
                 Ok(notice) => {
+                    if matches!(notice, Notice::PreviewEvidence { .. }) {
+                        continue;
+                    }
                     if let Some(recorder) = &recorder {
                         recorder.notice(id, &notice);
                     }
@@ -590,7 +593,11 @@ fn window(
         }
         match socket.read() {
             Ok(Message::Text(text)) => match serde_json::from_str::<Request>(&text) {
-                Ok(Request::LoadDraft { .. } | Request::SaveDraft { .. }) => {}
+                Ok(
+                    Request::LoadDraft { .. }
+                    | Request::SaveDraft { .. }
+                    | Request::RecordPreview { .. },
+                ) => {}
                 Ok(request) => {
                     if let Some(recorder) = &recorder {
                         recorder.request(id, &request);

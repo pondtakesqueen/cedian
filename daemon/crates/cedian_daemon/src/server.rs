@@ -136,7 +136,10 @@ fn client(
     std::thread::spawn(move || {
         for notice in rx {
             if let Some(recorder) = &out
-                && !matches!(notice, Notice::ComposerDraft { .. })
+                && !matches!(
+                    notice,
+                    Notice::ComposerDraft { .. } | Notice::PreviewEvidence { .. }
+                )
             {
                 recorder.notice(id, &notice);
             }
@@ -153,7 +156,9 @@ fn client(
                 if let Some(recorder) = &recorder
                     && !matches!(
                         request,
-                        Request::LoadDraft { .. } | Request::SaveDraft { .. }
+                        Request::LoadDraft { .. }
+                            | Request::SaveDraft { .. }
+                            | Request::RecordPreview { .. }
                     )
                 {
                     recorder.request(id, &request);

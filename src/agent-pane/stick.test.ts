@@ -1,35 +1,37 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import { dockUnder, stickToBottom } from "./stick";
+import { anchorOf, watchLogResize } from "./stick";
 
 /** A log whose heights the test sets, and a ResizeObserver the test fires. */
 function setup() {
+  const root = document.createElement("div");
+  const dock = document.createElement("div");
   const log = document.createElement("div");
-  const box = { scrollHeight: 1000, clientHeight: 400 };
+  const box = { scrollHeight: 1000, clientHeight: 400, dock: 120 };
   Object.defineProperty(log, "scrollHeight", { get: () => box.scrollHeight });
   Object.defineProperty(log, "clientHeight", { get: () => box.clientHeight });
-  let fire: () => void = () => {};
-  const watched: Element[] = [];
+  Object.defineProperty(dock, "offsetHeight", { get: () => box.dock });
+  const callbacks = new Map<Element, () => void>();
   class Observer {
-    constructor(cb: () => void) {
-      fire = cb;
-    }
+    private observed?: Element;
+    constructor(private readonly callback: () => void) {}
     observe(el: Element) {
-      watched.push(el);
+      this.observed = el;
+      callbacks.set(el, this.callback);
     }
     disconnect() {
-      fire = () => {};
+      if (this.observed) callbacks.delete(this.observed);
     }
   }
-  const stop = stickToBottom(log, Observer as unknown as typeof ResizeObserver);
+  const stop = watchLogResize(root, log, dock, Observer as unknown as typeof ResizeObserver);
   const scrollTo = (top: number) => {
     log.scrollTop = top;
     log.dispatchEvent(new Event("scroll"));
   };
-  return { log, box, resize: () => fire(), stop, scrollTo, watched };
+  return { root, log, box, resize: () => callbacks.get(log)?.(), resizeDock: () => callbacks.get(dock)?.(), stop, scrollTo };
 }
 
-describe("stickToBottom", () => {
+describe("watchLogResize", () => {
   it("keeps a log at its bottom when a resize rewraps its text", () => {
     const { log, box, resize, scrollTo } = setup();
     scrollTo(600);
@@ -66,66 +68,61 @@ describe("stickToBottom", () => {
 
   it("does nothing where there is no ResizeObserver", () => {
     const log = document.createElement("div");
-    expect(() => stickToBottom(log, undefined)()).not.toThrow();
+    expect(() => watchLogResize(log, log, log, undefined)()).not.toThrow();
   });
 });
 
-describe("dockUnder", () => {
-  /** A pane whose log runs under a floating dock of a height the test sets. */
-  function dock() {
-    const root = document.createElement("div");
-    const log = document.createElement("div");
-    const bar = document.createElement("div");
-    const box = { scrollHeight: 1000, clientHeight: 400, dock: 120 };
-    Object.defineProperty(log, "scrollHeight", { get: () => box.scrollHeight });
-    Object.defineProperty(log, "clientHeight", { get: () => box.clientHeight });
-    Object.defineProperty(bar, "offsetHeight", { get: () => box.dock });
-    let fire: () => void = () => {};
-    class Observer {
-      constructor(cb: () => void) {
-        fire = cb;
-      }
-      observe() {}
-      disconnect() {
-        fire = () => {};
-      }
-    }
-    const stop = dockUnder(root, log, bar, Observer as unknown as typeof ResizeObserver);
-    return { root, log, box, resize: () => fire(), stop };
-  }
-
+describe("watchLogResize under the dock", () => {
   it("gives the log room for the dock, so its last message ends above it", () => {
-    const { root, resize } = dock();
-    resize();
+    const { root, resizeDock } = setup();
+    resizeDock();
     expect(root.style.getPropertyValue("--dock-h")).toBe("120px");
   });
 
   it("keeps a log at its end there as the dock grows", () => {
-    const { log, box, resize } = dock();
+    const { log, box, resizeDock } = setup();
     log.scrollTop = 600;
     log.dispatchEvent(new Event("scroll"));
     box.dock = 200;
     box.scrollHeight = 1080;
-    resize();
+    resizeDock();
     expect(log.scrollTop).toBe(1080);
   });
 
   it("leaves a log the person scrolled up where it is", () => {
-    const { log, box, resize } = dock();
+    const { log, box, resizeDock } = setup();
     log.scrollTop = 100;
     log.dispatchEvent(new Event("scroll"));
     box.dock = 200;
-    resize();
+    resizeDock();
     expect(log.scrollTop).toBe(100);
   });
 
-  it("does nothing where there is no ResizeObserver", () => {
-    const el = document.createElement("div");
-    expect(() => dockUnder(el, el, el, undefined)()).not.toThrow();
+  it("keeps the two measurements distinct while the log is hidden", () => {
+    const { log, box, resize, resizeDock, scrollTo } = setup();
+    scrollTo(600);
+    box.clientHeight = 0;
+    scrollTo(0);
+    resize();
+    resizeDock();
+    expect(log.scrollTop).toBe(0);
+    box.clientHeight = 400;
+    resize();
+    expect(log.scrollTop).toBe(1000);
+  });
+
+  it("stops observing the dock when disposed", () => {
+    const { root, box, stop, resizeDock } = setup();
+    resizeDock();
+    expect(root.style.getPropertyValue("--dock-h")).toBe("120px");
+    stop();
+    box.dock = 200;
+    resizeDock();
+    expect(root.style.getPropertyValue("--dock-h")).toBe("120px");
   });
 });
 
-describe("stickToBottom keeps the reading place", () => {
+describe("watchLogResize keeps the reading place", () => {
   it("brings a log back where it was when it comes back from hidden at its top", () => {
     const { log, box, resize, scrollTo } = setup();
     scrollTo(300);
@@ -140,8 +137,7 @@ describe("stickToBottom keeps the reading place", () => {
 });
 
 describe("anchorOf", () => {
-  it("anchors a long answer by its paragraph at the log's top edge", async () => {
-    const { anchorOf } = await import("./stick");
+  it("anchors a long answer by its paragraph at the log's top edge", () => {
     const log = document.createElement("div");
     log.innerHTML = `<div class="conv"><div class="col"><div class="ubub">ask</div><div class="ans"><p id="a">one</p><p id="b">two</p><p id="c">three</p></div></div></div>`;
     document.body.append(log);

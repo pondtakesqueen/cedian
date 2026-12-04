@@ -8,6 +8,11 @@
  */
 export type Notice =
   | {
+      kind: "preview_evidence";
+      preview?: PreviewEvidence | null;
+      thread: string;
+    }
+  | {
       cwd: string;
       draft?: ComposerDraft | null;
       kind: "composer_draft";
@@ -982,6 +987,11 @@ export type ResultOf_IssueViewOr_String =
  */
 export type Request =
   | {
+      op: "record_preview";
+      preview?: PreviewEvidence | null;
+      thread: string;
+    }
+  | {
       cwd: string;
       op: "load_draft";
       slot: string;
@@ -1512,6 +1522,23 @@ export type ThreadState = "queued" | "working" | "done" | "failed" | "stopped" |
 export interface WireRoots {
   Notice?: Notice;
   Request?: Request;
+}
+/**
+ * A snapshot recorded by the owner from the integrated preview.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "PreviewEvidence".
+ */
+export interface PreviewEvidence {
+  consoleErrors: number;
+  height: number;
+  /**
+   * The visible viewport as base64 JPEG.
+   */
+  screenshot: string;
+  url: string;
+  width: number;
+  worktree: string;
 }
 /**
  * Unsent contents of a desktop composer.

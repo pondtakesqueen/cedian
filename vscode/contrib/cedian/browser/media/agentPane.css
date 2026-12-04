@@ -582,3 +582,8 @@
   min-height: 1lh;
   max-height: 5lh;
 }
+
+.cedian-agent-pane .preview-evidence .preview-route { overflow-wrap: anywhere; }
+.cedian-agent-pane .preview-evidence summary { width: fit-content; cursor: pointer; }
+.cedian-agent-pane .preview-evidence img { display: block; max-width: 100%; height: auto; margin-top: 6px; border-radius: 8px; }
+.cedian-agent-pane .preview-evidence .row { flex-wrap: wrap; }

@@ -2580,6 +2580,35 @@
         {
           "additionalProperties": false,
           "properties": {
+            "kind": {
+              "enum": [
+                "preview_evidence"
+              ],
+              "type": "string"
+            },
+            "preview": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/PreviewEvidence"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "thread": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "thread"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
             "cwd": {
               "type": "string"
             },
@@ -4705,6 +4734,45 @@
       ],
       "type": "string"
     },
+    "PreviewEvidence": {
+      "description": "A snapshot recorded by the owner from the integrated preview.",
+      "properties": {
+        "consoleErrors": {
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "height": {
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "screenshot": {
+          "description": "The visible viewport as base64 JPEG.",
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "width": {
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "worktree": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "consoleErrors",
+        "height",
+        "screenshot",
+        "url",
+        "width",
+        "worktree"
+      ],
+      "type": "object"
+    },
     "PrivacyLevel": {
       "description": "`PrivacyLevel`\n\n<details><summary>JSON schema</summary>\n\n```json { \"type\": \"string\", \"enum\": [ \"no-training\", \"zdr\" ] } ``` </details>",
       "enum": [
@@ -4748,6 +4816,35 @@
     "Request": {
       "description": "From the window to the daemon.",
       "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "op": {
+              "enum": [
+                "record_preview"
+              ],
+              "type": "string"
+            },
+            "preview": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/PreviewEvidence"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "thread": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "op",
+            "thread"
+          ],
+          "type": "object"
+        },
         {
           "additionalProperties": false,
           "properties": {

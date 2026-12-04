@@ -21,6 +21,7 @@ import { ICedianDaemonService } from './daemonService.js';
 import type { AgentPane } from './agent-pane/pane.js';
 import { NativeFloat } from './nativeFloat.js';
 import { CedianPanes } from './panes.js';
+import { BrowserEditorInput } from '../../browserView/common/browserEditorInput.js';
 
 /** VS Code's own browser editor (workbench/contrib/browserView): its input type and open command. */
 export const NATIVE_BROWSER_INPUT = 'workbench.editorinputs.browser';
@@ -30,17 +31,24 @@ const NATIVE_BROWSER_OPEN = 'workbench.action.browser.open';
  * Shows the Browser block: VS Code's native browser view (a WebContentsView, laid out in the same
  * frame as a resize), one per window, revealed when it is open, docked back when it floats.
  */
-export async function openBrowser(editorService: IEditorService, commands: ICommandService): Promise<void> {
+export async function openBrowser(editorService: IEditorService, commands: ICommandService, url?: string): Promise<void> {
 	if (NativeFloat.input) {
+		const floating = NativeFloat.input;
 		// It floats: it docks back, as the one native page of the window.
 		await commands.executeCommand('cedian.dockBrowser');
+		if (url) {
+			await (await floating.resolve()).loadURL(url);
+		}
 		return;
 	}
 	const open = editorService.editors.find(editor => editor.typeId === NATIVE_BROWSER_INPUT);
 	if (open) {
 		await editorService.openEditor(open);
+		if (url && open instanceof BrowserEditorInput) {
+			await (await open.resolve()).loadURL(url);
+		}
 	} else {
-		await commands.executeCommand(NATIVE_BROWSER_OPEN);
+		await commands.executeCommand(NATIVE_BROWSER_OPEN, url);
 	}
 }
 
@@ -75,7 +83,7 @@ export function browserServices(accessor: ServicesAccessor): BrowserServices {
 }
 
 /** The agent pane on screen that had focus last: an Agent tab behind another one is out of the page. */
-function shownPane(): AgentPane | undefined {
+export function shownPane(): AgentPane | undefined {
 	return [...CedianPanes.all].reverse().find(pane => pane.root.isConnected && pane.root.offsetParent !== null);
 }
 
