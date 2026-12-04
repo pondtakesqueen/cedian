@@ -92,6 +92,7 @@ pub struct Daemon {
     pub(crate) native: crate::native_browser::NativePages,
     /// The pull requests followed, by thread (`pr_watch`).
     prs: HashMap<String, crate::pr_watch::Watch>,
+    pr_archives: HashMap<(PathBuf, String), prs::PendingArchive>,
     gh: crate::pr_watch::Gh,
     /// The login `gh` acts as, once asked.
     gh_login: Option<String>,
@@ -167,6 +168,7 @@ impl Daemon {
             schedules: background::Schedules::default(),
             native: Default::default(),
             prs: HashMap::new(),
+            pr_archives: HashMap::new(),
             gh,
             gh_login: None,
             pr_unwatched: crate::pr_watch::Unwatched::new(state_dir),
@@ -1115,8 +1117,8 @@ impl Daemon {
                 let shared = shared.clone();
                 std::thread::spawn(move || {
                     let view = crate::pr_view::read(&gh, &dir).map_err(|e| format!("{e:#}"));
-                    if let Ok(Some(v)) = &view {
-                        Self::saw_pr(&shared, &cwd, &thread, v.state, false);
+                    if matches!(&view, Ok(Some(v)) if v.state == cedian_wire::PrViewState::Open) {
+                        Self::start_pr_watch(&shared, &cwd, &thread);
                     }
                     let notice = Notice::PrView {
                         thread,
@@ -1137,13 +1139,31 @@ impl Daemon {
                 };
                 let shared = shared.clone();
                 std::thread::spawn(move || {
-                    if let Err(error) = crate::pr_view::act(&gh, &dir, &action) {
+                    let acted = crate::pr_view::act(&gh, &dir, &action);
+                    if let Err(error) = &acted {
                         lock(&shared).thread_error(client, &thread, format!("{error:#}"));
                     }
                     let view = crate::pr_view::read(&gh, &dir).map_err(|e| format!("{e:#}"));
-                    if let Ok(Some(v)) = &view {
-                        let merging = matches!(action, PrAction::Merge { .. });
-                        Self::saw_pr(&shared, &cwd, &thread, v.state, merging);
+                    let confirmed_merge = acted.is_ok()
+                        && matches!(action, PrAction::Merge { .. })
+                        && matches!(&view, Ok(Some(v)) if v.state == cedian_wire::PrViewState::Merged);
+                    if confirmed_merge {
+                        Self::queue_pr_archive(&shared, &cwd, &thread);
+                        let mut daemon = lock(&shared);
+                        for reader in daemon
+                            .readers(&thread)
+                            .into_iter()
+                            .filter(|reader| *reader != client)
+                        {
+                            daemon.send(
+                                reader,
+                                Notice::PrView {
+                                    thread: thread.clone(),
+                                    view: view.clone(),
+                                    acted: false,
+                                },
+                            );
+                        }
                     }
                     // gh can exit 0 having asked no one (a login that is not a collaborator).
                     if let Ok(Some(v)) = &view
@@ -1333,9 +1353,24 @@ impl Daemon {
                         Request::PrCheck { cwd, thread } => cedia
                             .pr_check(&cwd)
                             .map(|plan| Notice::PrPlan { thread, plan }),
-                        Request::Pr { cwd, thread } => cedia
-                            .pr(&cwd)
-                            .map(|result| Notice::PrOpened { thread, result }),
+                        Request::Pr { cwd, thread } => cedia.pr(&cwd).map(|result| {
+                            if matches!(&result, cedian_protocol::PrOpened::Variant0 { .. }) {
+                                let project = {
+                                    let daemon = lock(&shared);
+                                    daemon.clients.get(&client).and_then(|window| {
+                                        window.watching.iter().find_map(|(project, slug)| {
+                                            daemon
+                                                .summary(slug, &thread)
+                                                .ok()
+                                                .map(|_| project.clone())
+                                        })
+                                    })
+                                }
+                                .unwrap_or_else(|| cedian_index::project_root(&cwd));
+                                Self::start_pr_watch(&shared, &project, &thread);
+                            }
+                            Notice::PrOpened { thread, result }
+                        }),
                         _ => return,
                     };
                     match notice {

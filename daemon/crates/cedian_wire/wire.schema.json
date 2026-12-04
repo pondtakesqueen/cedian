@@ -4630,6 +4630,11 @@
           },
           "type": "array"
         },
+        "merged_checkout": {
+          "default": false,
+          "description": "The thread is still on exactly the PR's merged head with a clean checkout.",
+          "type": "boolean"
+        },
         "mine": {
           "description": "The person (`gh`'s login) opened it, so Approve and Request changes are not theirs.",
           "type": "boolean"

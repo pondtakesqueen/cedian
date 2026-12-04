@@ -16,7 +16,7 @@ import { newPrUi, prBlock, type PrUi } from "./pr-block.js";
 import { firstTab, prListCard, type PrListTab } from "./pr-list.js";
 import { filterOf, issuesCard, issueTask, newIssuesUi, type IssuesUi } from "./issues.js";
 import { items, withRuns, type Item, type RunMark } from "./items.js";
-import { ItemsView, setChildren } from "./render.js";
+import { ItemsView, type ReadingPlace, setChildren } from "./render.js";
 import { dockUnder, NEAR_BOTTOM, stickToBottom } from "./stick.js";
 import { icon, type IconName } from "./icons.js";
 import { modelPicker, pickerModels } from "./model-picker.js";
@@ -248,9 +248,9 @@ export class AgentPane {
   /** The thread `itemsView` holds, so another thread starts from nothing drawn. */
   private drawnThread?: string;
   /** Each thread's scroll when it was left mid-way; one left at its end is not kept. */
-  private readonly places = new Map<string, number>();
+  private readonly places = new Map<string, { top: number; anchor?: ReadingPlace }>();
   /** The scroll to take the thread being opened back to, once it has caught up. */
-  private placeTo?: number;
+  private placeTo?: { top: number; anchor?: ReadingPlace };
   /** Cancels the frame that draws the streamed text waiting to be drawn. */
   private cancelStreamFrame?: () => void;
   private readonly queue: HTMLElement;
@@ -1422,12 +1422,16 @@ export class AgentPane {
   private renderLog(nearBottom: boolean): void {
     const d = this.doc;
     const parts: HTMLElement[] = [];
+    let restoreIndex: number | undefined;
     if (this.drawnThread !== this.state.thread) {
       // Where the person was reading in the thread they leave, and where to take them back to in
       // the one they open: a thread left mid-way opened again at its end (UI review 2026-12-03).
-      if (this.drawnThread) {
+      if (this.drawnThread && !this.placeTo) {
         if (nearBottom) this.places.delete(this.drawnThread);
-        else this.places.set(this.drawnThread, this.log.scrollTop);
+        else {
+          const anchor = this.itemsView.readingPlace(this.log);
+          this.places.set(this.drawnThread, { top: this.log.scrollTop, ...(anchor ? { anchor } : {}) });
+        }
       }
       this.placeTo = this.state.thread ? this.places.get(this.state.thread) : undefined;
       this.itemsView = new ItemsView(d);
@@ -1460,7 +1464,9 @@ export class AgentPane {
         parts.push(starters);
       }
     } else {
-      parts.push(this.itemsView.update(this.shownItems()));
+      const items = this.shownItems();
+      if (this.state.caught && this.placeTo?.anchor) restoreIndex = this.itemsView.showPlace(items, this.placeTo.anchor);
+      parts.push(this.itemsView.update(items));
       if (!this.state.caught) parts.push(el(d, "div", "small loading", "Loading thread…"));
     }
     if (this.state.thread) {
@@ -1482,7 +1488,8 @@ export class AgentPane {
     if (this.state.error) parts.push(el(d, "div", "error bad", this.state.error));
     setChildren(this.log, parts);
     if (this.placeTo !== undefined && this.state.caught) {
-      this.log.scrollTop = this.placeTo;
+      if (this.placeTo.anchor && restoreIndex !== undefined) this.itemsView.restorePlace(this.log, this.placeTo.anchor, restoreIndex);
+      else this.log.scrollTop = this.placeTo.top;
       this.placeTo = undefined;
     } else if (nearBottom || this.placeTo !== undefined) this.log.scrollTop = this.log.scrollHeight;
     this.findBar.refresh();
@@ -1770,6 +1777,10 @@ export class AgentPane {
     this.wire.request({ op: "turn", cwd: this.cwd, thread });
   }
 
+  private mergedCheckout(): boolean {
+    return typeof this.pr === "object" && this.pr?.state === "merged" && this.pr.merged_checkout === true;
+  }
+
   /**
    * Synara's edited-files card under the latest turn: what it changed, file by file, with Undo
    * (`cedia threads undo`: the files as they were before the turn) and Redo, and Review.
@@ -1787,7 +1798,7 @@ export class AgentPane {
     counts.append(el(d, "span", "ok m", `+${added}`), el(d, "span", "bad m", `−${removed}`));
     title.append(el(d, "span", "", `${t.undone ? "Undid" : "Edited"} ${t.files.length} ${t.files.length === 1 ? "file" : "files"}`), counts);
     head.append(title, el(d, "span", "sp"));
-    if (this.can("threads.restore-json")) {
+    if (!this.mergedCheckout() && this.can("threads.restore-json")) {
       const restore = button(d, t.busy ? (t.undone ? "Redoing…" : "Undoing…") : t.undone ? "Redo" : "Undo", () => {
         this.turn = { ...this.turn, busy: true };
         this.wire.request({ op: "restore", cwd: this.cwd, thread, ...(t.undone ? { redo: true } : {}) });
@@ -1814,6 +1825,7 @@ export class AgentPane {
     const d = this.doc;
     const thread = this.state.thread!;
     const sum = summarize(review.files);
+    const merged = this.mergedCheckout();
     const card = el(d, "div", "card review");
     const head = el(d, "div", "row");
     // Synara's edited-files card: what changed as its title with the line counts under it, the
@@ -1823,15 +1835,16 @@ export class AgentPane {
     counts.append(el(d, "span", "ok m", `+${sum.added}`), el(d, "span", "bad m", `−${sum.removed}`));
     title.append(el(d, "span", "", `Edited ${sum.files} ${sum.files === 1 ? "file" : "files"}`), counts);
     head.append(title);
-    if (sum.pending) counts.append(el(d, "span", "small", `${sum.pending} to review`));
+    if (merged) counts.append(el(d, "span", "small", "Merged"));
+    else if (sum.pending) counts.append(el(d, "span", "small", `${sum.pending} to review`));
     // Spec §8.4: a stale hunk is said inline. Its lines were edited after the agent wrote them,
     // so accepting or rejecting it no longer applies.
-    if (sum.stale) counts.append(el(d, "span", "small warn", `${sum.stale} changed since`));
+    if (!merged && sum.stale) counts.append(el(d, "span", "small warn", `${sum.stale} changed since`));
     head.append(el(d, "span", "sp"));
     head.append(button(d, "Open diff", () => this.host.openReview(thread, this.cwd, review)));
     if (this.host.openReviewWindow) head.append(button(d, "New window", () => this.host.openReviewWindow?.(thread, this.cwd, review)));
     const pending = review.files.flatMap((f) => f.hunks).filter((h) => h.state === "pending");
-    if (pending.length) {
+    if (!merged && pending.length) {
       head.append(button(d, "Accept all", () => {
         for (const h of pending) this.wire.request({ op: "decide", cwd: this.cwd, thread, hunk: h.id, decision: { decision: "accept" } });
       }, "btn primary"));
@@ -1843,6 +1856,10 @@ export class AgentPane {
       row.append(name, el(d, "span", "ok m small", `+${file.added}`), el(d, "span", "bad m small", `−${file.removed}`));
       const states = file.hunks.map((h) => h.state);
       const filePending = file.hunks.filter((h) => h.state === "pending");
+      if (merged) {
+        card.append(row);
+        continue;
+      }
       if (filePending.length) {
         row.append(
           button(d, "Accept", () => filePending.forEach((h) => this.wire.request({ op: "decide", cwd: this.cwd, thread, hunk: h.id, decision: { decision: "accept" } })), "btn small"),
@@ -1999,7 +2016,8 @@ export class AgentPane {
     if (this.gitFetching) card.append(el(d, "div", "small m", "Fetching from origin…"));
     else if (git.fetch_error) card.append(el(d, "div", "small warn", `Couldn't fetch, so these counts may be old: ${git.fetch_error}`));
     // One button for the next step, after Synara's git control, and the rest under its chevron.
-    const prOpen = this.state.info?.pr?.state === "open" ? this.state.info.pr : undefined;
+    const pr = (this.pr && typeof this.pr === "object") ? this.pr : this.state.info?.pr;
+    const prOpen = pr?.state === "open" ? pr : undefined;
     const ctx: QuickContext = {
       ...(this.gitBusy ? { busy: this.gitBusy } : {}),
       // Commit as the receipt does (`cedia commit` drafts the message). The commit card under the

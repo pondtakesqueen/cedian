@@ -10,6 +10,9 @@ pub struct PrView {
     /// The description, as Markdown.
     pub body: String,
     pub state: PrViewState,
+    /// The thread is still on exactly the PR's merged head with a clean checkout.
+    #[serde(default)]
+    pub merged_checkout: bool,
     pub draft: bool,
     pub author: String,
     /// The person (`gh`'s login) opened it, so Approve and Request changes are not theirs.

@@ -132,15 +132,26 @@ fn make(cwd: &Path, text: &str, with_ignored: bool) -> anyhow::Result<(PathBuf, 
     Ok((dir, branch))
 }
 
-/// The files one of Cedian's worktrees holds uncommitted (changed, staged or untracked), as
+/// The files a linked worktree holds uncommitted (changed, staged or untracked), as
 /// `git status` names them; none for a folder that is not such a worktree (spec §3.7 archive
 /// guard: the worktree is removed some days after archiving, and these would go with it).
 pub fn uncommitted(dir: &Path) -> anyhow::Result<Vec<String>> {
-    let ours = dir.to_string_lossy().contains(&format!(
-        "{0}.cedian{0}worktrees{0}",
-        std::path::MAIN_SEPARATOR
-    ));
-    if !ours || !dir.exists() {
+    if !dir.exists() {
+        return Ok(Vec::new());
+    }
+    let dirs = git(
+        dir,
+        &[
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-dir",
+            "--git-common-dir",
+        ],
+    )?;
+    let (git_dir, common_dir) = dirs
+        .split_once('\n')
+        .context("git did not report both directories")?;
+    if git_dir == common_dir {
         return Ok(Vec::new());
     }
     // Not through `git`, which trims: a status line starts with its two columns, often a space.

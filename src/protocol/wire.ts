@@ -2691,6 +2691,10 @@ export interface PrView {
   history: PrCommit[];
   labels: string[];
   /**
+   * The thread is still on exactly the PR's merged head with a clean checkout.
+   */
+  merged_checkout?: boolean;
+  /**
    * The person (`gh`'s login) opened it, so Approve and Request changes are not theirs.
    */
   mine: boolean;

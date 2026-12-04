@@ -237,10 +237,11 @@
   Issues work; the block missing after Open PR on a pushed branch is fixed;
   Merge tried 2026-12-04 with `node test/smoke/merge-app.mjs <Cedian.app> <scratch repo>`:
   Commit, Open PR, Merge (squash, branch deleted) in about 14 s on GitHub; the thread
-  was not archived after a merge from the block, since the watch never followed a PR
-  opened from the receipt (fixed: the block's read follows it, and a merge from the
-  block archives at once)), through the person's own `gh`, each action the command a person
-  would type. The PR block under a thread's receipt (`pr-block.ts`,
+  stayed open after Merge because the watch had missed the PR opened from the receipt.
+  Opening a PR from the receipt or viewing an open PR in its block starts the watch.
+  Settings → Agent enables auto-archive after PR merge or close (off by default).
+  A linked worktree with uncommitted changes stays open.
+  Each action runs through the person's own `gh`. The PR block under a thread's receipt (`pr-block.ts`,
   `cedian_daemon::pr_view`, one GraphQL read): description, comments and
   line-comment threads with their hunk (Reply, Resolve, Fix in thread,
   Apply suggestion in thread), Approve and Request changes on someone

@@ -2048,7 +2048,35 @@ fn a_thread_opened_in_another_root_gets_its_worktree_there() {
 
 #[test]
 fn merging_the_thread_s_pr_from_its_block_archives_the_thread() {
+    pr_archive_case(true, false, false);
+}
+
+#[test]
+fn merging_a_pr_leaves_the_thread_open_by_default() {
+    pr_archive_case(false, false, false);
+}
+
+#[test]
+fn merging_a_pr_leaves_a_dirty_linked_worktree_open() {
+    pr_archive_case(true, true, false);
+}
+
+#[test]
+fn a_pr_seen_in_its_block_is_watched_and_archives_when_closed() {
+    pr_archive_case(true, false, true);
+}
+
+fn pr_archive_case(opted_in: bool, dirty: bool, close_in_watch: bool) {
     let harness = start("edit-and-check");
+    let mut desktop = serde_json::json!({ "prWatch": false });
+    if opted_in {
+        desktop["autoArchivePr"] = true.into();
+    }
+    std::fs::write(
+        harness.home.join("settings.json"),
+        serde_json::json!({ "desktop": desktop }).to_string(),
+    )
+    .expect("settings");
     git(&harness.cwd, &["init", "-q"]);
     git(&harness.cwd, &["checkout", "-q", "-b", "fix-login"]);
     git(
@@ -2072,10 +2100,10 @@ fn merging_the_thread_s_pr_from_its_block_archives_the_thread() {
     )
     .expect("pr");
     let mut window = Window::connect(&harness);
-    window.ask(Request::Prompt {
+    let prompt = |thread| Request::Prompt {
         cwd: harness.cwd.clone(),
         text: "fix the login".into(),
-        thread: None,
+        thread,
         worktree: false,
         profile: None,
         model: None,
@@ -2084,7 +2112,8 @@ fn merging_the_thread_s_pr_from_its_block_archives_the_thread() {
         helpers: Default::default(),
         images: Vec::new(),
         cold_resume: None,
-    });
+    };
+    window.ask(prompt(None));
     let (_, seen) = window.until(status_is(Status::Done));
     let thread = seen
         .iter()
@@ -2099,6 +2128,25 @@ fn merging_the_thread_s_pr_from_its_block_archives_the_thread() {
     std::thread::sleep(Duration::from_millis(500));
     assert!(!archived(), "the run alone leaves it open");
     // The fixture ran in /fixture/repo: point its log here, where the branch and its PR are.
+    let ran_in = if dirty {
+        // Custom locations get the same protection as .cedian/worktrees.
+        let tree = harness.home.join("custom-worktree");
+        git(
+            &harness.cwd,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                "work",
+                tree.to_str().expect("path"),
+            ],
+        );
+        std::fs::write(tree.join("uncommitted.txt"), "keep this").expect("local work");
+        tree
+    } else {
+        harness.cwd.clone()
+    };
     let sessions = harness
         .home
         .join("sessions")
@@ -2106,34 +2154,73 @@ fn merging_the_thread_s_pr_from_its_block_archives_the_thread() {
     for entry in std::fs::read_dir(&sessions).expect("sessions") {
         let path = entry.expect("entry").path();
         let text = std::fs::read_to_string(&path).expect("log");
-        let here = harness.cwd.display().to_string();
+        let here = ran_in.display().to_string();
         std::fs::write(&path, text.replace("/fixture/repo", &here)).expect("log");
     }
-    // Merge from the PR block: the thread archives at once, not on the watch's next look.
-    window.ask(Request::PrAct {
-        cwd: harness.cwd.clone(),
-        thread: thread.clone(),
-        action: cedian_wire::PrAction::Merge {
-            method: cedian_wire::MergeMethod::Squash,
-            delete_branch: true,
-        },
-    });
-    window.until(|n| matches!(n, Notice::PrView { acted: true, .. }));
-    for _ in 0..100 {
-        if archived() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(50));
+    if close_in_watch {
+        window.ask(Request::SetDesktop {
+            key: "prWatch".into(),
+            value: true.into(),
+        });
+        window.until(|n| matches!(n, Notice::Settings { .. }));
+        window.ask(Request::Threads {
+            cwd: harness.cwd.clone(),
+        });
+        window.ask(Request::PrView {
+            cwd: harness.cwd.clone(),
+            thread: thread.clone(),
+        });
+        window.until(|n| {
+            matches!(n, Notice::PrView { view: Ok(Some(view)), .. }
+            if view.state == cedian_wire::PrViewState::Open)
+        });
+        window.until(|n| {
+            matches!(n, Notice::Threads { threads, .. }
+            if threads.iter().any(|t| t.thread.id == thread
+                && t.pr.as_ref().is_some_and(|pr| pr.state == cedian_wire::PrState::Open)))
+        });
+        let open = std::fs::read_to_string(state.join("pr.json")).expect("pr");
+        std::fs::write(
+            state.join("pr.json"),
+            open.replace(r#""OPEN""#, r#""CLOSED""#),
+        )
+        .expect("close PR");
+        // The end of a run asks the watcher to look again immediately.
+        window.ask(prompt(Some(thread.clone())));
+        window.until(status_is(Status::Done));
+    } else {
+        window.ask(Request::PrAct {
+            cwd: harness.cwd.clone(),
+            thread: thread.clone(),
+            action: cedian_wire::PrAction::Merge {
+                method: cedian_wire::MergeMethod::Squash,
+                delete_branch: true,
+            },
+        });
+        window.until(|n| matches!(n, Notice::PrView { acted: true, .. }));
     }
-    assert!(
-        archived(),
-        "a PR merged from its block archives the thread: {:?} {:?}",
-        std::fs::read_to_string(state.join("gh-calls")),
-        std::fs::read_to_string(&file)
-    );
+    if opted_in && !dirty {
+        for _ in 0..100 {
+            if archived() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    } else {
+        // Give the daemon's watch loop time to attempt any scheduled archive.
+        std::thread::sleep(Duration::from_millis(1_200));
+    }
+    assert_eq!(archived(), opted_in && !dirty);
+    if dirty {
+        assert_eq!(
+            std::fs::read_to_string(ran_in.join("uncommitted.txt")).expect("local work"),
+            "keep this"
+        );
+    }
     let calls = std::fs::read_to_string(state.join("gh-calls")).expect("gh calls");
-    assert!(
+    assert_eq!(
         calls.lines().any(|l| l.starts_with("pr merge 7 --squash")),
+        !close_in_watch,
         "{calls}"
     );
 }

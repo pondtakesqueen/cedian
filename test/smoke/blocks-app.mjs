@@ -290,6 +290,7 @@ try {
   await pip("browser").waitFor({ state: "visible", timeout: 10_000 }).catch(() => {});
   const head = await pip("browser").locator(".pip-head").boundingBox();
   const view = await window.evaluate(() => ({ w: innerWidth, h: innerHeight }));
+  check("floating Browser has a drag handle", head !== null);
   if (head) {
     const n = electronApp.windows().length;
     await window.mouse.move(head.x + 30, head.y + head.height / 2);
@@ -315,4 +316,5 @@ try {
   writeFileSync(join(shots, `${theme}-report.json`), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report, null, 2));
   await electronApp.close().catch(() => {});
+  if (report.failed.length || report.errors.length) process.exitCode = 1;
 }
