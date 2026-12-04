@@ -28,7 +28,8 @@ import { isBusy, newestFirst, statusLabel } from "./status.js";
 import { EFFORTS } from "../settings/cedia-settings.js";
 import { keyLabel } from "../keybindings/keybindings.js";
 import { approveApp, chosenModel, chosenPermission, desktopOf, type Desktop } from "../settings/desktop.js";
-import { nextViewMode, VIEW_MODES, viewModeOf, visibleBlocks, withoutTriage, type ViewMode } from "./view-modes.js";
+import { nextViewMode, VIEW_MODES, viewModeOf, withoutTriage, type ViewMode } from "./view-modes.js";
+import { foldWork } from "./work.js";
 import type { Block } from "./block.js";
 
 /** The thread a side chat is copied from: its id, its title, and the folder it works in. */
@@ -246,6 +247,10 @@ export class AgentPane {
   private itemsView: ItemsView;
   /** The thread `itemsView` holds, so another thread starts from nothing drawn. */
   private drawnThread?: string;
+  /** Each thread's scroll when it was left mid-way; one left at its end is not kept. */
+  private readonly places = new Map<string, number>();
+  /** The scroll to take the thread being opened back to, once it has caught up. */
+  private placeTo?: number;
   /** Cancels the frame that draws the streamed text waiting to be drawn. */
   private cancelStreamFrame?: () => void;
   private readonly queue: HTMLElement;
@@ -364,6 +369,10 @@ export class AgentPane {
     // A pane opened after the daemon's welcome still needs what this cedia offers (the cold-cache
     // question asks only when cedia can price the prompt).
     if (wire.welcome?.kind === "welcome") this.capabilities = "Ok" in wire.welcome.cedia ? wire.welcome.cedia.Ok.capabilities : [];
+    // The daemon sends its models, modes and the `desktop` key once, as a window connects: a pane
+    // made later (a floating thread, a side chat) asks again, or its composer has no model or
+    // permission to pick (UI review 2026-12-03).
+    if (wire.welcome) wire.request({ op: "settings" });
     if (host.draftSlot) wire.request({ op: "load_draft", cwd: host.cwd, slot: host.draftSlot });
     wire.request({ op: "threads", cwd: host.cwd });
     wire.request({ op: "commands", cwd: host.cwd });
@@ -1414,12 +1423,29 @@ export class AgentPane {
     const d = this.doc;
     const parts: HTMLElement[] = [];
     if (this.drawnThread !== this.state.thread) {
+      // Where the person was reading in the thread they leave, and where to take them back to in
+      // the one they open: a thread left mid-way opened again at its end (UI review 2026-12-03).
+      if (this.drawnThread) {
+        if (nearBottom) this.places.delete(this.drawnThread);
+        else this.places.set(this.drawnThread, this.log.scrollTop);
+      }
+      this.placeTo = this.state.thread ? this.places.get(this.state.thread) : undefined;
       this.itemsView = new ItemsView(d);
       this.drawnThread = this.state.thread;
     }
     if (!this.state.thread) {
-      const hint = this.chat ? "Project chat: say what you want done, and the coordinator splits it up and opens a thread for each part" : "New thread: type what you want done below";
-      parts.push(el(d, "div", "empty", this.state.preparing ?? hint));
+      // A heading and a line under it, as Cursor's and Claude's new chats open, not one line of
+      // instructions that read as a placeholder (UI review 2026-12-03).
+      if (this.state.preparing) parts.push(el(d, "div", "empty", this.state.preparing));
+      else {
+        const empty = el(d, "div", "empty hero");
+        const project = this.host.cwd.split("/").filter(Boolean).pop() ?? this.host.cwd;
+        empty.append(
+          el(d, "div", "hero-title", this.chat ? "Project chat" : "What should we work on?"),
+          el(d, "div", "hero-sub", this.chat ? "Say what you want done: the coordinator splits it up and opens a thread for each part" : `cedia works in ${project}. Type below, or start with one of these.`),
+        );
+        parts.push(empty);
+      }
       // A few ways to start, so a new thread is more than one line in a blank pane (audit 2026-12-03).
       // Each fills the composer and leaves the sending to the person.
       if (!this.chat && !this.state.preparing && isEmpty(this.draft)) {
@@ -1455,7 +1481,10 @@ export class AgentPane {
     if (this.rewinding && this.rewinding.thread === this.state.thread) parts.push(this.rewindCard(this.rewinding));
     if (this.state.error) parts.push(el(d, "div", "error bad", this.state.error));
     setChildren(this.log, parts);
-    if (nearBottom) this.log.scrollTop = this.log.scrollHeight;
+    if (this.placeTo !== undefined && this.state.caught) {
+      this.log.scrollTop = this.placeTo;
+      this.placeTo = undefined;
+    } else if (nearBottom || this.placeTo !== undefined) this.log.scrollTop = this.log.scrollHeight;
     this.findBar.refresh();
   }
 
@@ -1621,7 +1650,7 @@ export class AgentPane {
 
   /** The thread's items as drawn, its messages that started a run marked for Edit and Rewind. */
   private shownItems(): Item[] {
-    const list = items(visibleBlocks(withoutTriage(this.state.view.blocks as Block[]), this.viewMode));
+    const list = items(foldWork(withoutTriage(this.state.view.blocks as Block[]), this.viewMode));
     const marked = withRuns(list, this.rewritable() ? (this.state.info?.runs ?? []) : []);
     this.marks = new Map(marked.flatMap((i): [number, RunMark][] => (i.k === "user" && i.run ? [[i.run.n, i.run]] : [])));
     return marked;
@@ -2414,6 +2443,7 @@ export class AgentPane {
     }
     if (!this.state.thread) {
       const label = el(d, "label", "chip check");
+      label.title = "Start the thread in a new git worktree";
       const box = el(d, "input");
       box.type = "checkbox";
       box.checked = this.choices.worktree;

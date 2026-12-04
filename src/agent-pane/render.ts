@@ -3,6 +3,7 @@
 // Markdown is drawn as elements (markdown.ts).
 import type { Item, ToolRow } from "./items.js";
 import { markdown } from "./markdown.js";
+import { workedFor } from "./work.js";
 
 export function renderItems(doc: Document, items: Item[]): HTMLElement {
   return new ItemsView(doc).update(items);
@@ -82,8 +83,13 @@ export class ItemsView {
       if (!members.has(b)) members.set(b, []);
       members.get(b)!.push(next[i]!.node);
     }
+    const newest = Math.max(-1, ...members.keys());
     for (const [b, kids] of members) {
       const batch = this.batches.get(b) ?? el(this.doc, "div", "history-batch");
+      // The newest batch is the one items move into as the thread goes on (the answer, once the
+      // receipt comes after it): it stays laid out, or for a frame it kept its remembered small
+      // size, the log shrank and its scroll fell to the top (UI review 2026-12-03).
+      batch.classList.toggle("recent", b === newest);
       setChildren(batch, kids);
       batches.set(b, batch);
       nodes.push(batch);
@@ -180,6 +186,17 @@ function renderItem(doc: Document, item: Item): HTMLElement {
       msg.append(bubble, acts);
       return msg;
     }
+    case "work": {
+      // Closed: a run's work is one line over its answer; opened, the run as "All tools" draws it.
+      const box = el(doc, "details", item.failed ? "work bad" : "work");
+      const line = el(doc, "summary", "wline");
+      line.append(el(doc, "span", "", workedFor(item.ms)));
+      if (item.failed) line.append(el(doc, "span", "side", `${item.failed} failed`));
+      const body = el(doc, "div", "wbody");
+      body.append(...item.items.map((inner) => labelled(renderItem(doc, inner), inner)));
+      box.append(line, body);
+      return box;
+    }
     case "think": {
       const think = el(doc, "details", "think");
       think.append(el(doc, "summary", "", thinkLabel(item)), el(doc, "div", "thinkbody", item.text));
@@ -262,6 +279,8 @@ export function itemLabel(item: Item): string {
       return `New session: ${item.text}`;
     case "user":
       return item.images > 0 ? `You, with ${item.images} ${item.images === 1 ? "image" : "images"}` : "You";
+    case "work":
+      return `${workedFor(item.ms)}${item.failed ? `, ${item.failed} failed` : ""}`;
     case "think":
       return item.streaming ? "cedia is thinking" : "cedia's thinking";
     case "answer":

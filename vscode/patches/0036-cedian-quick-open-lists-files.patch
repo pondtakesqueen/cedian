@@ -1,0 +1,68 @@
+diff --git a/src/vs/workbench/contrib/search/browser/anythingQuickAccess.ts b/src/vs/workbench/contrib/search/browser/anythingQuickAccess.ts
+index 61e33280..f5b7c7a0 100644
+--- a/src/vs/workbench/contrib/search/browser/anythingQuickAccess.ts
++++ b/src/vs/workbench/contrib/search/browser/anythingQuickAccess.ts
+@@ -548,7 +548,7 @@ export class AnythingQuickAccessProvider extends PickerQuickAccessProvider<IAnyt
+ 				}
+ 
+ 				return additionalPicks.length > 0 ? [
+-					{ type: 'separator', label: this.configuration.includeSymbols ? localize('fileAndSymbolResultsSeparator', "file and symbol results") : localize('fileResultsSeparator', "file results") },
++					{ type: 'separator', label: !query.normalized ? localize('cedianProjectFilesSeparator', "files") : this.configuration.includeSymbols ? localize('fileAndSymbolResultsSeparator', "file and symbol results") : localize('fileResultsSeparator', "file results") },
+ 					...additionalPicks
+ 				] : [];
+ 			})(),
+@@ -560,6 +560,13 @@ export class AnythingQuickAccessProvider extends PickerQuickAccessProvider<IAnyt
+ 
+ 	private async getAdditionalPicks(query: IPreparedQuery, excludes: ResourceMap<boolean>, includeSymbols: boolean, token: CancellationToken, runOptions?: IAnythingQuickAccessProviderRunOptions): Promise<Array<IAnythingQuickPickItem>> {
+ 
++		// Cedian: Quick Open with nothing typed lists the project's files under what was opened
++		// recently, as Cursor's does; VS Code listed history alone, which in a new project is just
++		// the Agent tab (UI review 2026-12-03).
++		if (!query.normalized && !runOptions?.fileSearchDelegate) {
++			return this.getProjectFilePicks(excludes, token);
++		}
++
+ 		// Resolve file and symbol picks (if enabled)
+ 		const [filePicks, symbolPicks] = await Promise.all([
+ 			this.getFilePicks(query, excludes, token, runOptions),
+@@ -608,6 +615,40 @@ export class AnythingQuickAccessProvider extends PickerQuickAccessProvider<IAnyt
+ 
+ 	//#region Editor History
+ 
++	/** Cedian: the project's files with nothing typed, shallow paths first, then by name. */
++	private async getProjectFilePicks(excludes: ResourceMap<boolean>, token: CancellationToken): Promise<Array<IAnythingQuickPickItem>> {
++		const folders = this.contextService.getWorkspace().folders;
++		if (folders.length === 0) {
++			return [];
++		}
++		let found: ISearchComplete;
++		try {
++			// Its own walk, not the typed search's cache: an empty pattern through the cache listed nothing.
++			found = await this.searchService.fileSearch(this.fileQueryBuilder.file(folders, {
++				_reason: 'openFileHandler',
++				extraFileResources: this.instantiationService.invokeFunction(getOutOfWorkspaceEditorResources),
++				filePattern: '',
++				maxResults: 200,
++				sortByScore: false,
++			}), token);
++		} catch (error) {
++			this.logService.warn(`Quick Open could not list the project's files: ${error}`);
++			return [];
++		}
++		this.logService.trace(`Quick Open listed ${found.results.length} project files`);
++		if (token.isCancellationRequested) {
++			return [];
++		}
++		const depth = (resource: URI) => resource.path.split('/').length;
++		const configuration = this.configuration;
++		return found.results
++			.map(result => result.resource)
++			.filter(resource => !excludes.has(resource))
++			.sort((a, b) => depth(a) - depth(b) || a.path.localeCompare(b.path))
++			.slice(0, 50)
++			.map(resource => this.createAnythingPick(resource, configuration));
++	}
++
+ 	private readonly labelOnlyEditorHistoryPickAccessor = new QuickPickItemScorerAccessor({ skipDescription: true });
+ 
+ 	private getEditorHistoryPicks(query: IPreparedQuery): Array<IAnythingQuickPickItem> {

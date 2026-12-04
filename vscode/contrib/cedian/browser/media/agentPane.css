@@ -6,6 +6,9 @@
 .cedian-agent-pane .log { flex: 1 1 auto; overflow-y: auto; padding: 8px 0; }
 .cedian-agent-pane .conv .earlier { display: block; margin: 4px auto 8px; }
 .cedian-agent-pane .empty { padding: 24px 16px; color: var(--cedian-text-muted); text-align: center; text-wrap: balance; }
+.cedian-agent-pane .empty.hero { padding: 18vh 16px 16px; }
+.cedian-agent-pane .hero-title { color: var(--cedian-text); font-size: 20px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.3; }
+.cedian-agent-pane .hero-sub { margin-top: 6px; font-size: 13px; color: var(--cedian-text-muted); }
 .cedian-agent-pane .starters { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 560px; margin: 0 auto; padding: 0 16px; }
 .cedian-agent-pane .starter { font: inherit; font-size: 13px; height: 28px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--cedian-field); color: var(--cedian-text-muted); box-shadow: inset 0 0 0 1px var(--cedian-line); cursor: pointer; }
 .cedian-agent-pane .starter:hover, .cedian-agent-pane .starter:focus-visible { color: var(--cedian-text); background: var(--cedian-raised); }
@@ -14,6 +17,7 @@
 .cedian-agent-pane .col { max-width: 680px; margin: 0 auto; }
 /* Offscreen batches skip style, layout and paint: with find open a 10k-block thread is all drawn, and painting it all took a frame of 33 ms (p95) while an answer streamed. */
 .cedian-agent-pane .history-batch { contain: layout; content-visibility: auto; contain-intrinsic-size: auto 1600px; }
+.cedian-agent-pane .history-batch.recent { content-visibility: visible; }
 .cedian-agent-pane .ans { overflow-wrap: anywhere; }
 /* An answer's Markdown (src/agent-pane/markdown.ts): the pane's own sizes, a step apart, no page titles. */
 .cedian-agent-pane .ans > :first-child { margin-top: 0; }
@@ -286,6 +290,14 @@
 .cedian-agent-pane details > summary::-webkit-details-marker { display: none; }
 .cedian-agent-pane .think > summary { display: flex; align-items: center; gap: 6px; color: var(--cedian-text-faint); font-size: 13px; }
 .cedian-agent-pane .thinkbody { margin-top: 6px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--cedian-text-muted); font-size: 13px; border-left: 2px dashed var(--cedian-line-strong); padding-left: 12px; }
+/* A finished run's work folded to one line over its answer (work.ts, after Synara's "Worked for
+   1m 13s ›"): muted text and a chevron, no box, so the answer reads first; opened, the work sits
+   under it on a hairline. */
+.cedian-agent-pane .work > summary.wline { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 2px 6px; margin-left: -6px; border-radius: 8px; color: var(--cedian-text-faint); font-size: 13px; }
+.cedian-agent-pane .work > summary.wline:hover { color: var(--cedian-text-muted); background: var(--cedian-hover); }
+.cedian-agent-pane .work > summary.wline:focus-visible { outline: 2px solid var(--cedian-accent); outline-offset: 0; }
+.cedian-agent-pane .work > summary.wline .side { color: var(--cedian-failed); font-size: 12px; }
+.cedian-agent-pane .work > .wbody { display: flex; flex-direction: column; gap: var(--cedian-gap, 12px); margin: 8px 0 0 2px; padding-left: 12px; border-left: 1px solid var(--cedian-line-strong); }
 .cedian-agent-pane .tools { border-radius: 12px; background: var(--cedian-sheet); box-shadow: inset 0 0 0 1px var(--cedian-line); }
 .cedian-agent-pane .tools.fail { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cedian-failed) 40%, transparent); }
 .cedian-agent-pane .tline { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 7px 10px; color: var(--cedian-text-muted); font-size: 13px; border-radius: 12px; }
@@ -469,8 +481,12 @@
 .cedian-agent-pane .composer .pill.merged { gap: 3px; }
 .cedian-agent-pane .composer .pill.merged > svg.i-bolt { margin-left: 4px; width: 13px; height: 13px; }
 .cedian-agent-pane .composer .pill.merged > select[data-chip="effort"] { color: var(--cedian-text-faint); }
+/* Under 380 px the effort gives way (its bolt and level; the picker the chip opens still sets it)
+   and the model keeps a readable name: squeezed to 64 px and then shrunk, it read "Cl…" (UI review
+   2026-12-03). The worktree box keeps its box and drops its words. */
 @container agent-pane (max-width: 380px) {
-  .cedian-agent-pane .composer .pill.merged > select[data-chip="model"] { max-width: 64px; }
+  .cedian-agent-pane .composer .pill.merged > select[data-chip="effort"], .cedian-agent-pane .composer .pill.merged > svg.i-bolt { display: none; }
+  .cedian-agent-pane .composer .pill.merged > select[data-chip="model"] { max-width: 120px; min-width: 64px; }
 }
 /* The model picker (model-picker.ts), after Synara's: the chip opens a panel over the composer's
    right end; the native selects inside the chip only take the menu keys. */
@@ -517,7 +533,12 @@
    way (the audit found "May …" and "medi…" at 380 px while the model kept its full name). */
 .cedian-agent-pane .composer .pill.permission { flex: none; }
 .cedian-agent-pane .composer .pill.merged > select[data-chip="effort"] { flex: none; }
-.cedian-agent-pane .composer .pill.merged > select[data-chip="model"] { flex: 0 1 auto; min-width: 24px; }
+/* The model's name never shrinks to a stub: the chip keeps its width and the row's other words give
+   way first (worktree under 480 px, the effort under 380 px). It read "Cl…" at 545 px. */
+.cedian-agent-pane .composer .pill.merged, .cedian-agent-pane .composer .pill.merged > select[data-chip="model"] { flex: none; }
+@container agent-pane (max-width: 480px) {
+  .cedian-agent-pane .composer .chip.check > span { display: none; }
+}
 /* The thread's title is one quiet control, as the tabs above it are: the title and its chevron
    inside one fill that shows on hover, with the tab's 7 px corners; no edge of its own (it drew
    the field's inset line before, a box around the title alone with the chevron left outside). */

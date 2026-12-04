@@ -595,6 +595,13 @@ describe("agent pane", () => {
     expect(sent.at(-1)).toEqual({ op: "resume_cost", cwd: "/r", thread: "t-1" });
   });
 
+  it("asks for the models and modes when it opens after the daemon's welcome, as a floating thread does", () => {
+    const sent: Request[] = [];
+    const welcome = { kind: "welcome", daemon: "0", cedia: { Ok: { name: "cedia", version: "1", protocol: "x", capabilities: [] } } } as Notice;
+    new AgentPane(document, { request: (r: Request) => sent.push(r), onAny: () => () => {}, welcome }, { cwd: "/r", files: async () => [], pickImages: async () => [], openReview: () => {}, openUrl: () => {} });
+    expect(sent[0]).toEqual({ op: "settings" });
+  });
+
   it("sends at once when there is nothing to ask: a warm thread, a small one, or a cedia that cannot say", () => {
     const { pane, emit, last } = setup();
     const welcome = (capabilities: string[]) => emit({ kind: "welcome", daemon: "0", cedia: { Ok: { name: "cedia", version: "1", protocol: "x", capabilities } } } as Notice);

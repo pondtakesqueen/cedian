@@ -30,15 +30,16 @@ describe("answer markdown", () => {
     expect(draw("```\nhalf way").querySelector("pre code")?.textContent).toBe("half way");
   });
 
-  it("wraps a code block's long lines on request, and back", () => {
+  it("wraps a code block's long lines by default, and scrolls them on request", () => {
     const pre = draw("```\n" + "x".repeat(400) + "\n```").querySelector("pre") as HTMLElement;
     const wrap = pre.querySelector<HTMLButtonElement>(".md-wrap");
-    expect(wrap?.getAttribute("aria-pressed")).toBe("false");
-    wrap?.click();
     expect(pre.classList.contains("wrap")).toBe(true);
     expect(wrap?.getAttribute("aria-pressed")).toBe("true");
     wrap?.click();
     expect(pre.classList.contains("wrap")).toBe(false);
+    expect(wrap?.getAttribute("aria-pressed")).toBe("false");
+    wrap?.click();
+    expect(pre.classList.contains("wrap")).toBe(true);
   });
 
   it("draws bullet and numbered lists, items carried over lines, and a nested list", () => {
