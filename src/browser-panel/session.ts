@@ -98,10 +98,12 @@ const HIGHLIGHT = { contentColor: { r: 111, g: 168, b: 220, a: 0.35 }, borderCol
 export class PageSession {
   view: PageView = { url: "", title: "", load: "idle", canBack: false, canForward: false, pick: "idle" };
   readonly console: ConsoleLine[] = [];
+  private navigation = 0;
 
   /** Capture the page the owner is looking at, without running a test or changing it. */
   async capturePreview(): Promise<Omit<PreviewEvidence, "worktree">> {
     const view = this.view;
+    const navigation = this.navigation;
     const url = previewUrl(view.url);
     if (!url || view.load !== "loaded") throw new Error("Open a loaded localhost preview first.");
     const metrics = await this.cdp.call("Page.getLayoutMetrics");
@@ -109,7 +111,9 @@ export class PageSession {
     const height = metrics?.cssLayoutViewport?.clientHeight;
     if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) throw new Error("The preview has no visible viewport.");
     const shot = await this.cdp.call("Page.captureScreenshot", { format: "jpeg", quality: 72, captureBeyondViewport: false });
-    if (this.view.url !== view.url || this.view.load !== "loaded") throw new Error("The page changed while recording. Try again.");
+    if (this.navigation !== navigation || this.view.url !== view.url || this.view.load !== "loaded") {
+      throw new Error("The page changed while recording. Try again.");
+    }
     if (typeof shot?.data !== "string") throw new Error("Could not capture the preview. Try again.");
     if (shot.data.length > 1024 * 1024) throw new Error("The screenshot is too large. Reduce the preview size and try again.");
     return { url, width, height, screenshot: shot.data, consoleErrors: this.console.filter(line => line.level === "error").length };
@@ -126,10 +130,14 @@ export class PageSession {
 
   constructor(private readonly cdp: Cdp) {
     cdp.on("Page.frameStartedLoading", (p) => {
-      if (p.frameId === this.mainFrame) this.set({ load: "loading", error: undefined });
+      if (p.frameId === this.mainFrame) {
+        this.navigation++;
+        this.set({ load: "loading", error: undefined });
+      }
     });
     cdp.on("Page.frameNavigated", (p) => {
       if (p.frame?.parentId) return;
+      this.navigation++;
       this.mainFrame = p.frame.id;
       const failed = String(p.frame.url).startsWith("chrome-error://");
       this.set({ url: failed ? p.frame.unreachableUrl ?? this.view.url : p.frame.url });
@@ -137,6 +145,7 @@ export class PageSession {
     });
     cdp.on("Page.navigatedWithinDocument", (p) => {
       if (p.frameId === this.mainFrame) {
+        this.navigation++;
         this.set({ url: p.url });
         this.history();
       }

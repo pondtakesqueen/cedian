@@ -94,6 +94,32 @@ describe("the picked element's picture", () => {
 });
 
 describe("watching a page Electron draws (the native view)", () => {
+  test("discards a preview if the document reloads at the same address during capture", async () => {
+    const handlers = new Map<string, (p: { frame?: { id: string; url: string } }) => void>();
+    const url = "http://localhost:3000/settings";
+    const cdp = {
+      on: (event: string, handle: (p: { frame?: { id: string; url: string } }) => void) => {
+        handlers.set(event, handle);
+        return () => {};
+      },
+      onClose: () => () => {},
+      async call(method: string) {
+        if (method === "Page.getLayoutMetrics") return { cssLayoutViewport: { clientWidth: 390, clientHeight: 844 } };
+        if (method === "Page.captureScreenshot") {
+          handlers.get("Page.frameNavigated")?.({ frame: { id: "f", url } });
+          handlers.get("Page.loadEventFired")?.({});
+          return { data: "/9j/2Q==" };
+        }
+        return {};
+      },
+    };
+    const session = new PageSession(cdp as unknown as ConstructorParameters<typeof PageSession>[0]);
+    handlers.get("Page.frameNavigated")?.({ frame: { id: "f", url } });
+    handlers.get("Page.loadEventFired")?.({});
+
+    await expect(session.capturePreview()).rejects.toThrow("The page changed while recording");
+  });
+
   test("turns on what the block reads, with no screencast and no size of its own", async () => {
     const calls: string[] = [];
     const cdp = {
