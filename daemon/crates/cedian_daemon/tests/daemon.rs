@@ -1165,7 +1165,10 @@ fn a_run_whose_output_was_cut_short_reopens_whole_from_cedias_files() {
         cold_resume: None,
     });
     let (live, _) = window.until(status_is(Status::Done));
-    assert_ne!(live, harness.blocks, "the cut should lose the end of the run");
+    assert_ne!(
+        live, harness.blocks,
+        "the cut should lose the end of the run"
+    );
 
     let mut other = Window::connect(&harness);
     other.ask(Request::Open {
@@ -2040,6 +2043,98 @@ fn a_thread_opened_in_another_root_gets_its_worktree_there() {
     assert_eq!(
         Path::new(ran_in.trim()),
         other.join(".cedian/worktrees/tidy-the-lib")
+    );
+}
+
+#[test]
+fn merging_the_thread_s_pr_from_its_block_archives_the_thread() {
+    let harness = start("edit-and-check");
+    git(&harness.cwd, &["init", "-q"]);
+    git(&harness.cwd, &["checkout", "-q", "-b", "fix-login"]);
+    git(
+        &harness.cwd,
+        &["commit", "-q", "--allow-empty", "-m", "start"],
+    );
+    let state = harness.threads.join("..");
+    let origin = state.join("origin.git");
+    git(
+        &harness.cwd,
+        &["init", "-q", "--bare", origin.to_str().expect("path")],
+    );
+    git(
+        &harness.cwd,
+        &["remote", "add", "origin", origin.to_str().expect("path")],
+    );
+    std::fs::create_dir_all(&state).expect("state");
+    std::fs::write(
+        state.join("pr.json"),
+        r#"{"number":7,"url":"https://github.com/o/r/pull/7","state":"OPEN","headRefOid":"abc123","mergeable":"MERGEABLE","statusCheckRollup":[],"comments":[],"reviews":[]}"#,
+    )
+    .expect("pr");
+    let mut window = Window::connect(&harness);
+    window.ask(Request::Prompt {
+        cwd: harness.cwd.clone(),
+        text: "fix the login".into(),
+        thread: None,
+        worktree: false,
+        profile: None,
+        model: None,
+        permission: None,
+        effort: None,
+        helpers: Default::default(),
+        images: Vec::new(),
+        cold_resume: None,
+    });
+    let (_, seen) = window.until(status_is(Status::Done));
+    let thread = seen
+        .iter()
+        .find_map(|n| match n {
+            Notice::Status { thread, .. } => Some(thread.clone()),
+            _ => None,
+        })
+        .expect("thread");
+    let file = harness.threads.join(format!("{thread}.jsonl"));
+    let archived =
+        || std::fs::read_to_string(&file).is_ok_and(|t| t.contains("\"kind\":\"archived\""));
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(!archived(), "the run alone leaves it open");
+    // The fixture ran in /fixture/repo: point its log here, where the branch and its PR are.
+    let sessions = harness
+        .home
+        .join("sessions")
+        .join(cedian_index::project_key(&harness.cwd));
+    for entry in std::fs::read_dir(&sessions).expect("sessions") {
+        let path = entry.expect("entry").path();
+        let text = std::fs::read_to_string(&path).expect("log");
+        let here = harness.cwd.display().to_string();
+        std::fs::write(&path, text.replace("/fixture/repo", &here)).expect("log");
+    }
+    // Merge from the PR block: the thread archives at once, not on the watch's next look.
+    window.ask(Request::PrAct {
+        cwd: harness.cwd.clone(),
+        thread: thread.clone(),
+        action: cedian_wire::PrAction::Merge {
+            method: cedian_wire::MergeMethod::Squash,
+            delete_branch: true,
+        },
+    });
+    window.until(|n| matches!(n, Notice::PrView { acted: true, .. }));
+    for _ in 0..100 {
+        if archived() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(
+        archived(),
+        "a PR merged from its block archives the thread: {:?} {:?}",
+        std::fs::read_to_string(state.join("gh-calls")),
+        std::fs::read_to_string(&file)
+    );
+    let calls = std::fs::read_to_string(state.join("gh-calls")).expect("gh calls");
+    assert!(
+        calls.lines().any(|l| l.starts_with("pr merge 7 --squash")),
+        "{calls}"
     );
 }
 

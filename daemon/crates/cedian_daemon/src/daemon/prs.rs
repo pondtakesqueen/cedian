@@ -7,7 +7,7 @@ use std::{
 };
 
 use cedian_index::project_key;
-use cedian_wire::{Helpers, PrState};
+use cedian_wire::{Helpers, PrState, PrViewState};
 
 use super::{Daemon, Shared, lock};
 use crate::{
@@ -277,10 +277,37 @@ impl Daemon {
         log
     }
 
+    /// What a window's look at a thread's PR found (the PR block's read, or its read after an
+    /// action). An open PR the watch does not follow yet is followed from now: one opened from
+    /// the receipt, which no run ended after. A PR the person merged from the block archives the
+    /// thread at once, as the watch's next look would.
+    pub fn saw_pr(
+        shared: &Shared,
+        project: &Path,
+        thread: &str,
+        state: PrViewState,
+        merged_here: bool,
+    ) {
+        match state {
+            PrViewState::Open => {
+                let followed = lock(shared).prs.contains_key(thread);
+                if !followed {
+                    Self::follow_pr(shared, project, thread);
+                }
+            }
+            PrViewState::Merged if merged_here => Self::archive_merged(shared, project, thread),
+            PrViewState::Merged | PrViewState::Closed => {}
+        }
+    }
+
     fn archive_merged(shared: &Shared, project: &Path, thread: &str) {
         let cedia = {
             let daemon = lock(shared);
-            if daemon.running(thread) {
+            // Merged here, then seen merged by the watch: archived once.
+            let archived = daemon
+                .summary(&project_key(project), thread)
+                .is_ok_and(|summary| summary.archived);
+            if archived || daemon.running(thread) {
                 return;
             }
             daemon.cedia.clone()

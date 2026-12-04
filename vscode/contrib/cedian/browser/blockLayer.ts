@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import './media/blocks.css';
+import { addDisposableListener } from '../../../../base/browser/dom.js';
 import { Disposable, MutableDisposable } from '../../../../base/common/lifecycle.js';
 import { MenuId, MenuRegistry } from '../../../../platform/actions/common/actions.js';
 import { mainWindow } from '../../../../base/browser/window.js';
@@ -101,6 +102,18 @@ export class CedianBlockLayer extends Disposable implements IWorkbenchContributi
 		const frame = layoutService.getContainer(mainWindow, Parts.EDITOR_PART) ?? layoutService.mainContainer;
 		frame.classList.add('cedian-block-frame');
 		frame.append(this.layer.root);
+		// The workbench's grid never scrolls. VS Code holds its main container at 0 (layout.ts) but
+		// not the grid's split views inside it, and the browser scrolls those to show something in a
+		// floating block that reaches past the editor part (a focused composer, a clicked button),
+		// which left every part a few pixels up for good: the side bar's top cut off and a gap over
+		// the status bar, as if the side bar had shrunk (found 2026-12-04, test/smoke/blocks-app.mjs).
+		this._register(addDisposableListener(mainWindow.document, 'scroll', e => {
+			const node = e.target;
+			if (node instanceof HTMLElement && node.classList.contains('split-view-container') && node.contains(frame) && (node.scrollTop || node.scrollLeft)) {
+				node.scrollTop = 0;
+				node.scrollLeft = 0;
+			}
+		}, true));
 		this._register({ dispose: () => this.layer.dispose() });
 		const off = daemon.client.on('settings', notice => {
 			this.desktop = desktopOf(notice.desktop);

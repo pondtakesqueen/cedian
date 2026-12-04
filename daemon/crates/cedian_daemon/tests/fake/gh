@@ -12,6 +12,12 @@ case "$1 ${2:-}" in
     exit 1
     ;;
   "api user") echo "cedian-owner" ;;
+  "api graphql")
+    # The PR block's read: the fixture, merged once `pr merge` ran.
+    fixture="$(dirname "$0")/../fixtures/pr-graphql.json"
+    if [[ -f "$state/merged" ]]; then sed 's/"state":"OPEN"/"state":"MERGED"/' "$fixture"; else cat "$fixture"; fi
+    ;;
+  "pr merge") touch "$state/merged" ;;
   "api "*) cat "$state/line-comments.json" 2>/dev/null || echo '[]' ;;
   "run view") printf 'step 1\nerror TS2322: Type string is not assignable\n' ;;
   *) echo "fake gh: $*" >&2; exit 1 ;;
