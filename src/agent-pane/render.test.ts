@@ -49,6 +49,33 @@ describe("the log's items as they stream", () => {
 describe("a long thread's log", () => {
   const users = (n: number): Item[] => Array.from({ length: n }, (_, i) => ({ k: "user", text: `m${i}`, images: 0 }));
 
+  it("restores an earlier answer's paragraph in a new log with different wrapping", () => {
+    const items: Item[] = [{ k: "answer", text: "First paragraph.\n\nSecond paragraph.", streaming: false }, ...users(250)];
+    const source = new ItemsView(document);
+    const log = document.createElement("div");
+    log.append(source.update(items));
+    source.earlier();
+    const box = (top: number, height: number) => new DOMRect(0, top, 300, height);
+    log.getBoundingClientRect = () => box(100, 300);
+    source.root.querySelector(".history-batch")!.getBoundingClientRect = () => box(10, 1000);
+    source.root.querySelector(".ans")!.getBoundingClientRect = () => box(10, 300);
+    const [first, second] = source.root.querySelectorAll(".ans p");
+    first!.getBoundingClientRect = () => box(10, 80);
+    second!.getBoundingClientRect = () => box(105, 200);
+    const place = source.readingPlace(log)!;
+    expect(place).toEqual({ item: 0, path: [1], offset: 5 });
+
+    const target = new ItemsView(document);
+    const floatingLog = document.createElement("div");
+    target.include(place.item, items.length);
+    floatingLog.append(target.update(items));
+    floatingLog.getBoundingClientRect = () => box(200, 250);
+    const paragraph = target.root.querySelectorAll(".ans p")[1]!;
+    paragraph.getBoundingClientRect = () => box(455, 250);
+    target.restoreReadingPlace(floatingLog, place);
+    expect(floatingLog.scrollTop).toBe(250);
+  });
+
   it("opens on its latest items, and draws earlier ones a step at a time, then all", () => {
     const view = new ItemsView(document);
     view.update(users(ItemsView.TAIL * 2 + 50));

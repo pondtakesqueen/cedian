@@ -990,6 +990,20 @@ describe("agent pane, from the Mac gate", () => {
     expect(pane.title()).toBe("Project chat");
   });
 
+  it("keeps a single thread picker and status in the floating header as the thread updates", () => {
+    const { pane, emit } = setup();
+    const header = document.createElement("div");
+    pane.mountFloatingHeader(header);
+    emit({ kind: "threads", cwd: "/r", threads: [info({})] });
+    pane.openThread("t-1");
+    expect(header.querySelector<HTMLSelectElement>('select[aria-label="Thread"]')?.value).toBe("t-1");
+    expect(header.querySelector(".status")?.textContent).toBe("Done");
+    expect(pane.root.querySelector('select[aria-label="Thread"]')).toBeNull();
+    expect(pane.root.querySelector(".head > .r2")).not.toBeNull();
+    expect(pane.composer.getAttribute("rows")).toBe("1");
+    pane.dispose();
+  });
+
   it("/btw asks the host for a side chat on the open thread, with the question after it", () => {
     const asked: [string, string | undefined][] = [];
     const { pane, emit, sent } = setup({ sideChat: (from, text) => asked.push([from.thread, text]) });

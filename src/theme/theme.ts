@@ -173,7 +173,7 @@ export function workbenchColors(appearance: Appearance): Record<string, string> 
     "gitDecoration.deletedResourceForeground": t.failed,
     "gitDecoration.untrackedResourceForeground": t["diff.add"],
     "gitDecoration.ignoredResourceForeground": t["text.faint"],
-    "scmGraph.historyItemRefColor": t.accent,
+    "scmGraph.historyItemRefColor": t["text.muted"],
     "scmGraph.historyItemRemoteRefColor": t.working,
     "scmGraph.historyItemBaseRefColor": t.warn,
     "notifications.background": t.raised,

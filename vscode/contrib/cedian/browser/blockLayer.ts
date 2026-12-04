@@ -23,7 +23,7 @@ import { BlockLayer } from './blocks/layer.js';
 import { floatingIn, projectLayout, sameFloating, withFloating, type Floating } from './blocks/layout.js';
 import { layoutName, layoutsIn, withCurrent, withLayout, withoutLayout, type NamedLayout } from './blocks/layouts.js';
 import { AgentBlock } from './agent-pane/floating.js';
-import { AgentPane, type SideSource } from './agent-pane/pane.js';
+import { AgentPane, type FloatReadingPlace, type SideSource } from './agent-pane/pane.js';
 import { CedianAgentInput } from './agentEditor.js';
 import { openBrowser } from './browserEditor.js';
 import { NativeBrowserBlock } from './nativeFloat.js';
@@ -183,14 +183,14 @@ export class CedianBlockLayer extends Disposable implements IWorkbenchContributi
 	}
 
 	/** Floats `thread` (a new thread when none) in an agent pane of its own over the window. */
-	floatThread(thread: string | undefined): void {
+	floatThread(thread: string | undefined, reading?: FloatReadingPlace): void {
 		const folder = this.folder();
 		if (!folder) {
 			return;
 		}
 		const saved = floatingIn(this.desktop, folder.fsPath).find(f => f.kind === 'agent');
 		// Its own corner by default: the Browser block rests bottom right.
-		this.floatAgentAt(thread, saved ? { ...saved, id: thread } : { corner: 'tr', width: 400, height: 560 }, false);
+		this.floatAgentAt(thread, saved ? { ...saved, id: thread } : { corner: 'tr', width: 400, height: 560 }, false, reading);
 	}
 
 	/**
@@ -264,7 +264,7 @@ export class CedianBlockLayer extends Disposable implements IWorkbenchContributi
 		block.focus();
 	}
 
-	private floatAgentAt(thread: string | undefined, at: Partial<Floating>, quiet: boolean): void {
+	private floatAgentAt(thread: string | undefined, at: Partial<Floating>, quiet: boolean, reading?: FloatReadingPlace): void {
 		const folder = this.workspace.getWorkspace().folders[0];
 		if (!folder) {
 			return;
@@ -284,7 +284,7 @@ export class CedianBlockLayer extends Disposable implements IWorkbenchContributi
 			release: () => { bar.dispose(); listed.dispose(); scoped.dispose(); wire.dispose(); },
 		});
 		if (thread) {
-			pane.openThread(thread);
+			pane.openThread(thread, reading);
 		}
 		try {
 			this.layer.float(block, at, quiet);

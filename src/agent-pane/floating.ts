@@ -20,6 +20,7 @@ export interface AgentBlockParts {
 export class AgentBlock implements Block {
   readonly kind: string;
   readonly throwaway: boolean;
+  readonly mountHeader?: (slot: HTMLElement) => void;
   private readonly listeners = new Set<(title: string) => void>();
   private readonly off: () => void;
   private shown: string;
@@ -27,6 +28,7 @@ export class AgentBlock implements Block {
   constructor(private readonly parts: AgentBlockParts) {
     this.kind = parts.side ? "side" : "agent";
     this.throwaway = parts.side ?? false;
+    if (!parts.side) this.mountHeader = slot => parts.pane.mountFloatingHeader(slot);
     this.shown = this.said();
     this.off = parts.onAny(() => this.check());
   }

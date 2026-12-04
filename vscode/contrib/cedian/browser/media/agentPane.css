@@ -126,19 +126,19 @@
 .cedian-agent-pane .link { font: inherit; background: none; border: 0; padding: 0; color: var(--cedian-working); cursor: pointer; }
 .cedian-agent-pane .x { background: none; border: 0; color: inherit; cursor: pointer; padding: 0; }
 .cedian-agent-pane .sel, .cedian-settings .sel, .cedian-settings .input { font: inherit; font-size: 12px; color: var(--cedian-text); background: var(--cedian-field); border: 1px solid var(--cedian-line); border-radius: 8px; padding: 2px 6px; }
-.cedian-agent-pane .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--cedian-text-faint); flex: none; }
-.cedian-agent-pane .dot.st-working, .cedian-agent-pane .dot.st-queued { background: var(--cedian-working); }
-.cedian-agent-pane .dot.st-done { background: var(--cedian-accent); }
-.cedian-agent-pane .dot.st-failed, .cedian-agent-pane .dot.st-interrupted { background: var(--cedian-failed); }
-.cedian-agent-pane .dot.st-asking { background: var(--cedian-warn); }
-.cedian-agent-pane .dot.st-none { display: none; }
+:is(.cedian-agent-pane, .pip-thread) .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--cedian-text-faint); flex: none; }
+:is(.cedian-agent-pane, .pip-thread) .dot.st-working, :is(.cedian-agent-pane, .pip-thread) .dot.st-queued { background: var(--cedian-working); }
+:is(.cedian-agent-pane, .pip-thread) .dot.st-done { background: var(--cedian-accent); }
+:is(.cedian-agent-pane, .pip-thread) .dot.st-failed, :is(.cedian-agent-pane, .pip-thread) .dot.st-interrupted { background: var(--cedian-failed); }
+:is(.cedian-agent-pane, .pip-thread) .dot.st-asking { background: var(--cedian-warn); }
+:is(.cedian-agent-pane, .pip-thread) .dot.st-none { display: none; }
 .cedian-agent-pane .ring { width: 16px; height: 16px; flex: none; }
 .cedian-agent-pane .ring circle { fill: none; stroke-width: 2.5; }
 .cedian-agent-pane .ring .track { stroke: var(--cedian-line-strong); }
 .cedian-agent-pane .ring .arc { stroke: var(--cedian-text-muted); }
 .cedian-agent-pane .ring.high .arc { stroke: var(--cedian-warn); }
 .cedian-agent-pane :focus-visible, .cedian-settings :focus-visible { outline: 2px solid var(--cedian-accent); outline-offset: 1px; }
-@media (prefers-reduced-motion: reduce) { .cedian-agent-pane *, .cedian-settings * { animation: none !important; transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { .cedian-agent-pane *, .cedian-settings *, .pip-thread * { animation: none !important; transition: none !important; } }
 
 .cedian-settings { display: flex; height: 100%; font-family: var(--cedian-font-ui); font-size: var(--cedian-ui-size, 13px); line-height: var(--cedian-line-height, 1.6); color: var(--cedian-text); background: var(--cedian-app); }
 .cedian-settings .nav { display: flex; flex-direction: column; gap: 4px; padding: 16px; border-right: 1px solid var(--cedian-line); min-width: 140px; }
@@ -194,25 +194,25 @@
 /* The header and the composer (design/agent-panel mockup, round 2). Two header rows of fixed
    height, so resizing never moves the log; what does not fit folds away by the pane's width. */
 .cedian-agent-pane .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.cedian-agent-pane svg.i { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-.cedian-agent-pane svg.i-stop { fill: currentColor; stroke: none; }
-.cedian-agent-pane svg.i-chevron { width: 11px; height: 11px; color: var(--cedian-text-faint); pointer-events: none; }
+:is(.cedian-agent-pane, .pip-thread) svg.i { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+:is(.cedian-agent-pane, .pip-thread) svg.i-stop { fill: currentColor; stroke: none; }
+:is(.cedian-agent-pane, .pip-thread) svg.i-chevron { width: 11px; height: 11px; color: var(--cedian-text-faint); pointer-events: none; }
 .cedian-agent-pane > .head { flex: none; display: flex; flex-direction: column; gap: 4px; padding: 8px 12px 6px; border-bottom: 1px solid var(--cedian-line); }
-.cedian-agent-pane > .head .r1 { display: flex; align-items: center; gap: 4px; min-width: 0; height: 30px; }
+:is(.cedian-agent-pane > .head, .pip-thread) .r1 { display: flex; align-items: center; gap: 4px; min-width: 0; height: 30px; }
 .cedian-agent-pane > .head .r2 { display: flex; align-items: center; gap: 10px; min-width: 0; height: 22px; color: var(--cedian-text-faint); font-size: 12px; }
 .cedian-agent-pane > .head .sp { flex: 1 1 0; min-width: 0; }
-.cedian-agent-pane > .head .picker { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 2px; margin-left: -8px; padding-right: 8px; border-radius: 8px; cursor: pointer; }
-.cedian-agent-pane > .head .picker:hover { background: var(--cedian-sel); }
-.cedian-agent-pane > .head .picker .threads { appearance: none; flex: 0 1 auto; min-width: 0; max-width: 100%; field-sizing: content; background: transparent; border: 0; color: var(--cedian-text); font: inherit; font-size: 14px; font-weight: 600; padding: 3px 0 3px 8px; text-overflow: ellipsis; cursor: pointer; box-shadow: none; border-radius: 0; }
-.cedian-agent-pane > .head .picker .threads option, .cedian-agent-pane > .head .picker .threads optgroup { font-weight: 400; color: var(--cedian-text); background: var(--cedian-raised); }
+:is(.cedian-agent-pane > .head, .pip-thread) .picker { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 2px; margin-left: -8px; padding-right: 8px; border-radius: 8px; cursor: pointer; }
+:is(.cedian-agent-pane > .head, .pip-thread) .picker:hover { background: var(--cedian-sel); }
+:is(.cedian-agent-pane > .head, .pip-thread) .picker .threads { appearance: none; flex: 0 1 auto; min-width: 0; max-width: 100%; field-sizing: content; background: transparent; border: 0; color: var(--cedian-text); font: inherit; font-size: 14px; font-weight: 600; padding: 3px 0 3px 8px; text-overflow: ellipsis; cursor: pointer; box-shadow: none; border-radius: 0; }
+:is(.cedian-agent-pane > .head, .pip-thread) .picker .threads option, :is(.cedian-agent-pane > .head, .pip-thread) .picker .threads optgroup { font-weight: 400; color: var(--cedian-text); background: var(--cedian-raised); }
 .cedian-agent-pane > .head .side-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 14px; }
-.cedian-agent-pane > .head .status { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; line-height: 20px; padding: 0 8px 0 7px; border-radius: 999px; white-space: nowrap; color: var(--cedian-text-muted); background: var(--cedian-field); }
-.cedian-agent-pane > .head .status .dot { width: 6px; height: 6px; }
-.cedian-agent-pane > .head .status.st-working, .cedian-agent-pane > .head .status.st-queued { color: var(--cedian-working); background: color-mix(in srgb, var(--cedian-working) 12%, transparent); }
-.cedian-agent-pane > .head .status.st-done { color: var(--cedian-accent-text); background: color-mix(in srgb, var(--cedian-accent) 10%, transparent); }
-.cedian-agent-pane > .head .status.st-failed, .cedian-agent-pane > .head .status.st-interrupted { color: var(--cedian-failed); background: color-mix(in srgb, var(--cedian-failed) 10%, transparent); }
-.cedian-agent-pane > .head .status.st-asking { color: var(--cedian-warn); background: color-mix(in srgb, var(--cedian-warn) 12%, transparent); }
-.cedian-agent-pane > .head .status.st-working .dot { animation: cedian-pulse 1.4s ease-in-out infinite; }
+:is(.cedian-agent-pane > .head, .pip-thread) .status { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; line-height: 20px; padding: 0 8px 0 7px; border-radius: 999px; white-space: nowrap; color: var(--cedian-text-muted); background: var(--cedian-field); }
+:is(.cedian-agent-pane > .head, .pip-thread) .status .dot { width: 6px; height: 6px; }
+:is(.cedian-agent-pane > .head, .pip-thread) .status.st-working, :is(.cedian-agent-pane > .head, .pip-thread) .status.st-queued { color: var(--cedian-working); background: color-mix(in srgb, var(--cedian-working) 12%, transparent); }
+:is(.cedian-agent-pane > .head, .pip-thread) .status.st-done { color: var(--cedian-accent-text); background: color-mix(in srgb, var(--cedian-accent) 10%, transparent); }
+:is(.cedian-agent-pane > .head, .pip-thread) .status.st-failed, :is(.cedian-agent-pane > .head, .pip-thread) .status.st-interrupted { color: var(--cedian-failed); background: color-mix(in srgb, var(--cedian-failed) 10%, transparent); }
+:is(.cedian-agent-pane > .head, .pip-thread) .status.st-asking { color: var(--cedian-warn); background: color-mix(in srgb, var(--cedian-warn) 12%, transparent); }
+:is(.cedian-agent-pane > .head, .pip-thread) .status.st-working .dot { animation: cedian-pulse 1.4s ease-in-out infinite; }
 @keyframes cedian-pulse { 50% { opacity: .35; } }
 .cedian-agent-pane .ib { flex: none; width: 26px; height: 26px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--cedian-text-muted); cursor: pointer; }
 .cedian-agent-pane .ib:hover { background: var(--cedian-hover); color: var(--cedian-text); }
@@ -542,9 +542,9 @@
 /* The thread's title is one quiet control, as the tabs above it are: the title and its chevron
    inside one fill that shows on hover, with the tab's 7 px corners; no edge of its own (it drew
    the field's inset line before, a box around the title alone with the chevron left outside). */
-.cedian-agent-pane > .head .picker:focus-within { background: var(--cedian-sel); }
-.cedian-agent-pane > .head .picker .threads:focus-visible { outline: none; }
-.cedian-agent-pane > .head .r1 > .picker { margin-right: auto; }
+:is(.cedian-agent-pane > .head, .pip-thread) .picker:focus-within { background: var(--cedian-sel); }
+:is(.cedian-agent-pane > .head, .pip-thread) .picker .threads:focus-visible { outline: none; }
+:is(.cedian-agent-pane > .head, .pip-thread) .r1 > .picker { margin-right: auto; }
 /* The Git card's one button and its chevron as one split control, after Synara's git control
    (github.com/Emanuele-web04/synara, MIT): the next step filled, the rest in a menu under it. A step
    that cannot run now is the same control, quiet, with why beside it. */
@@ -561,3 +561,24 @@
 .cedian-agent-pane .card.git .quick-menu { margin-top: 6px; display: flex; flex-direction: column; align-items: stretch; gap: 1px; padding: 4px; border-radius: 10px; background: var(--cedian-raised); box-shadow: inset 0 0 0 1px var(--cedian-line); width: max-content; max-width: 100%; }
 .cedian-agent-pane .card.git .quick-menu .menu-item { text-align: start; background: transparent; border-color: transparent; border-radius: 6px; padding: 3px 10px; }
 .cedian-agent-pane .card.git .quick-menu .menu-item:hover, .cedian-agent-pane .card.git .quick-menu .menu-item:focus-visible { background: var(--cedian-sel); }
+
+/* The floating thread uses its block header for the picker and status. */
+.pip-thread { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 10px; }
+.pip-thread::before {
+  content: "";
+  flex: 0 0 8px;
+  height: 12px;
+  background: radial-gradient(circle, var(--cedian-text-faint) 1px, transparent 1.25px) 0 0 / 4px 4px;
+}
+.pip-thread .r1 { flex: 1 1 0; }
+.cedian-pip .pip-thread .picker { min-width: 30px; }
+.cedian-pip .pip-thread .picker .threads { font-size: 13px; }
+.pip-thread .picker:focus-within { outline: 2px solid var(--cedian-accent); outline-offset: -2px; }
+.pip-thread .status { max-width: 50%; }
+.pip-thread .status .l { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cedian-pip[data-kind="agent"] .cedian-agent-pane > .head { padding-top: 3px; }
+.cedian-pip[data-kind="agent"] .composer .input {
+  field-sizing: content;
+  min-height: 1lh;
+  max-height: 5lh;
+}

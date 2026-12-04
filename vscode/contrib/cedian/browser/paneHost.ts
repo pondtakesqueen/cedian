@@ -36,7 +36,7 @@ export interface PanePlace {
 	/** Opens a thread in a pane of its own window; none for a pane already popped out. */
 	popOut?: (thread: string | undefined) => void;
 	/** Floats a thread over the window in the block layer; none for a pane already floating. */
-	float?: (thread: string | undefined) => void;
+	float?: PaneHost['float'];
 }
 
 /** What an agent pane needs from the workbench around it, for the project folder `folder`. */

@@ -69,7 +69,7 @@ export class AgentPaneView extends ViewPane {
 		const host = this.instantiationService.invokeFunction(accessor => createPaneHost(accessor, folder, {
 			popOut: thread => { popOutThread(this.editorService, thread).catch(e => this.notifications.warn(`Couldn't open a new window: ${e instanceof Error ? e.message : e}`)); },
 			// null, not undefined: a new thread, not the palette's "float the side pane's thread".
-			float: thread => { this.commands.executeCommand('cedian.floatThread', thread ?? null); },
+			float: (thread, reading) => { this.commands.executeCommand('cedian.floatThread', thread ?? null, reading); },
 		}));
 		const wire = CedianPanes.wire(this.daemon.client);
 		const pane = new AgentPane(parent.ownerDocument, wire, { ...host, draftSlot: 'sidebar' });

@@ -1,0 +1,40 @@
+diff --git a/src/vs/workbench/contrib/scm/browser/activity.ts b/src/vs/workbench/contrib/scm/browser/activity.ts
+index 744450d2..7b9a6127 100644
+--- a/src/vs/workbench/contrib/scm/browser/activity.ts
++++ b/src/vs/workbench/contrib/scm/browser/activity.ts
+@@ -22,6 +22,7 @@ import { getRepositoryResourceCount, getSCMRepositoryIcon, getStatusBarCommandGe
+ import { autorun, derived, IObservable, observableFromEvent } from '../../../../base/common/observable.js';
+ import { observableConfigValue } from '../../../../platform/observable/common/platformObservableUtils.js';
+ import { Command } from '../../../../editor/common/languages.js';
++import { badgeBackground, badgeForeground } from '../../../../platform/theme/common/colorRegistry.js';
+ 
+ const ActiveRepositoryContextKeys = {
+ 	ActiveRepositoryName: new RawContextKey<string>('scmActiveRepositoryName', ''),
+@@ -132,7 +133,11 @@ export class SCMActiveRepositoryController extends Disposable implements IWorkbe
+ 			return;
+ 		}
+ 
+-		const badge = new NumberBadge(count, num => localize('scmPendingChangesBadge', '{0} pending changes', num));
++		const badge = new NumberBadge(count, num => localize('scmPendingChangesBadge', '{0} pending changes', num), theme => ({
++			badgeBackground: theme.getColor(badgeBackground),
++			badgeForeground: theme.getColor(badgeForeground),
++			badgeBorder: undefined,
++		}));
+ 		store.add(this.activityService.showViewActivity(VIEW_PANE_ID, { badge }));
+ 	}
+ 
+diff --git a/src/vs/workbench/services/activity/common/activity.ts b/src/vs/workbench/services/activity/common/activity.ts
+index a920fbc5..160ca02e 100644
+--- a/src/vs/workbench/services/activity/common/activity.ts
++++ b/src/vs/workbench/services/activity/common/activity.ts
+@@ -89,8 +89,8 @@ class BaseBadge<T = unknown> implements IBadge {
+ 
+ export class NumberBadge extends BaseBadge<number> {
+ 
+-	constructor(readonly number: number, descriptorFn: (num: number) => string) {
+-		super(descriptorFn, undefined);
++	constructor(readonly number: number, descriptorFn: (num: number) => string, stylesFn?: (theme: IColorTheme) => IBadgeStyles | undefined) {
++		super(descriptorFn, stylesFn);
+ 
+ 		this.number = number;
+ 	}

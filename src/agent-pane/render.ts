@@ -4,6 +4,7 @@
 import type { Item, ToolRow } from "./items.js";
 import { markdown } from "./markdown.js";
 import { workedFor } from "./work.js";
+import { anchorOf } from "./stick.js";
 
 export function renderItems(doc: Document, items: Item[]): HTMLElement {
   return new ItemsView(doc).update(items);
@@ -20,6 +21,13 @@ export function renderItems(doc: Document, items: Item[]): HTMLElement {
  */
 /** Items to a history batch (see `update`). */
 const BATCH = 64;
+
+/** A rendered item's position in the thread and the descendant at the log's top edge. */
+export interface ReadingPlace {
+  item: number;
+  path: number[];
+  offset: number;
+}
 
 export class ItemsView {
   /** How many of the latest items a thread opens with, and how many more each step up draws. */
@@ -48,6 +56,46 @@ export class ItemsView {
   /** Items above the drawn ones. */
   get hidden(): number {
     return Math.max(0, this.items.length - this.shown);
+  }
+
+  readingPlace(log: HTMLElement): ReadingPlace | undefined {
+    const anchor = anchorOf(log);
+    if (!anchor) return undefined;
+    const path: number[] = [];
+    let node = anchor;
+    while (node.parentElement && node.parentElement !== this.col && !node.parentElement.classList.contains("history-batch")) {
+      const parent = node.parentElement;
+      path.unshift([...parent.children].indexOf(node));
+      node = parent;
+    }
+    const item = this.drawn.findIndex(entry => entry?.node === node);
+    if (item < 0) return undefined;
+    return { item, path, offset: anchor.getBoundingClientRect().top - log.getBoundingClientRect().top };
+  }
+
+  /** Include the reading place even if it lies beyond the normal tail window. */
+  include(item: number, length: number): void {
+    if (item >= 0 && item < length) this.shown = Math.max(this.shown, length - item);
+  }
+
+  restoreReadingPlace(log: HTMLElement, place: ReadingPlace): void {
+    const root = this.drawn[place.item]?.node;
+    if (!root) return;
+    const batch = root.parentElement?.closest<HTMLElement>(".history-batch");
+    // An offscreen batch may still be using its estimated height. Lay it out for the measurement.
+    if (batch) batch.style.contentVisibility = "visible";
+    let target: Element = root;
+    for (const index of place.path) {
+      const child = target.children[index];
+      if (!child) break;
+      target = child;
+    }
+    const closed = target.closest("details:not([open])");
+    if (closed && !closed.querySelector(":scope > summary")?.contains(target)) target = closed;
+    const box = target.getBoundingClientRect();
+    const offset = Math.max(place.offset, 1 - box.height);
+    log.scrollTop += box.top - log.getBoundingClientRect().top - offset;
+    batch?.style.removeProperty("content-visibility");
   }
 
   update(items: Item[]): HTMLElement {

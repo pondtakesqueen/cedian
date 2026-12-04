@@ -16,7 +16,7 @@ import { newPrUi, prBlock, type PrUi } from "./pr-block.js";
 import { firstTab, prListCard, type PrListTab } from "./pr-list.js";
 import { filterOf, issuesCard, issueTask, newIssuesUi, type IssuesUi } from "./issues.js";
 import { items, withRuns, type Item, type RunMark } from "./items.js";
-import { ItemsView, setChildren } from "./render.js";
+import { ItemsView, setChildren, type ReadingPlace } from "./render.js";
 import { dockUnder, NEAR_BOTTOM, stickToBottom } from "./stick.js";
 import { icon, type IconName } from "./icons.js";
 import { modelPicker, pickerModels } from "./model-picker.js";
@@ -37,6 +37,12 @@ export interface SideSource {
   thread: string;
   title: string;
   cwd: string;
+}
+
+/** The reading position passed between panes when floating a thread. */
+export interface FloatReadingPlace {
+  place: ReadingPlace;
+  mode: ViewMode;
 }
 
 /** What the pane needs from the workbench around it. */
@@ -64,7 +70,7 @@ export interface PaneHost {
    */
   popOut?(thread: string | undefined): void;
   /** Floats `thread` (a new thread when none) over the window, in the block layer. */
-  float?(thread: string | undefined): void;
+  float?(thread: string | undefined, reading?: FloatReadingPlace): void;
   /**
    * A side chat on `thread` (⌘;, `/btw`): a copy of it as it stands, floating beside it, where
    * questions about it run read-only and go nowhere else; `text` is the first question.
@@ -243,6 +249,7 @@ export class AgentPane {
   private sideOf?: SideSource;
 
   private readonly header: HTMLElement;
+  private floatingHeader?: HTMLElement;
   private readonly log: HTMLElement;
   private itemsView: ItemsView;
   /** The thread `itemsView` holds, so another thread starts from nothing drawn. */
@@ -251,6 +258,7 @@ export class AgentPane {
   private readonly places = new Map<string, number>();
   /** The scroll to take the thread being opened back to, once it has caught up. */
   private placeTo?: number;
+  private floatedPlace?: ReadingPlace;
   /** Cancels the frame that draws the streamed text waiting to be drawn. */
   private cancelStreamFrame?: () => void;
   private readonly queue: HTMLElement;
@@ -449,6 +457,7 @@ export class AgentPane {
     // A side chat stays on its thread: it closes, it moves to no other.
     if (this.sideOf) return;
     this.leave();
+    this.floatedPlace = undefined;
     this.chat = false;
     this.state = openState(this.host.cwd);
     this.ship = idleShip();
@@ -456,10 +465,15 @@ export class AgentPane {
     this.input.focus();
   }
 
-  openThread(id: string): void {
+  openThread(id: string, reading?: FloatReadingPlace): void {
     this.chat = id === coordinatorThread(this.threads)?.id;
     if (id === this.state.thread) return this.render();
     this.leave();
+    this.floatedPlace = reading?.place;
+    if (reading) {
+      this.viewMode = reading.mode;
+      this.viewModeChosen = true;
+    }
     this.chosen.delete("model");
     this.chosen.delete("effort");
     this.chosen.delete("permission");
@@ -553,8 +567,19 @@ export class AgentPane {
   float(): void {
     if (!this.host.float || this.sideOf) return;
     const thread = this.state.thread;
-    this.host.float(thread);
+    const log = this.log;
+    const reading = thread && log.scrollHeight - log.scrollTop - log.clientHeight >= NEAR_BOTTOM
+      ? this.itemsView.readingPlace(log)
+      : undefined;
+    this.host.float(thread, reading ? { place: reading, mode: this.viewMode } : undefined);
     if (thread) this.newThread();
+  }
+
+  /** Moves the thread picker and status into the floating block's header. */
+  mountFloatingHeader(slot: HTMLElement): void {
+    this.floatingHeader = slot;
+    this.input.rows = 1;
+    this.renderHeader();
   }
 
   /** Opens the open thread's review in a window of its own. */
@@ -1206,7 +1231,7 @@ export class AgentPane {
       const box = entries.at(-1)?.contentRect;
       if (!box) return;
       this.hidden = box.width === 0 && box.height === 0;
-      if (!this.hidden && this.stale) this.render();
+      if (!this.hidden && (this.stale || (this.floatedPlace && this.state.caught))) this.render();
     });
     observer.observe(this.root);
     return () => observer.disconnect();
@@ -1261,7 +1286,12 @@ export class AgentPane {
       this.drawnMeta = meta;
       this.headMeta = this.sideOf ? this.sideMetaRow() : this.metaRow(open);
     }
-    if (this.header.firstChild !== this.headTop || this.header.lastChild !== this.headMeta) this.header.replaceChildren(this.headTop, this.headMeta);
+    if (this.floatingHeader) {
+      setChildren(this.floatingHeader, [this.headTop]);
+      setChildren(this.header, [this.headMeta]);
+    } else if (this.header.firstChild !== this.headTop || this.header.lastChild !== this.headMeta) {
+      this.header.replaceChildren(this.headTop, this.headMeta);
+    }
   }
 
   /** The thread (its picker, read as a title), how it stands, and the window buttons. */
@@ -1460,7 +1490,9 @@ export class AgentPane {
         parts.push(starters);
       }
     } else {
-      parts.push(this.itemsView.update(this.shownItems()));
+      const items = this.shownItems();
+      if (this.floatedPlace && this.state.caught) this.itemsView.include(this.floatedPlace.item, items.length);
+      parts.push(this.itemsView.update(items));
       if (!this.state.caught) parts.push(el(d, "div", "small loading", "Loading thread…"));
     }
     if (this.state.thread) {
@@ -1481,7 +1513,10 @@ export class AgentPane {
     if (this.rewinding && this.rewinding.thread === this.state.thread) parts.push(this.rewindCard(this.rewinding));
     if (this.state.error) parts.push(el(d, "div", "error bad", this.state.error));
     setChildren(this.log, parts);
-    if (this.placeTo !== undefined && this.state.caught) {
+    if (this.floatedPlace && this.state.caught && this.log.clientHeight > 0) {
+      this.itemsView.restoreReadingPlace(this.log, this.floatedPlace);
+      this.floatedPlace = undefined;
+    } else if (this.placeTo !== undefined && this.state.caught) {
       this.log.scrollTop = this.placeTo;
       this.placeTo = undefined;
     } else if (nearBottom || this.placeTo !== undefined) this.log.scrollTop = this.log.scrollHeight;
