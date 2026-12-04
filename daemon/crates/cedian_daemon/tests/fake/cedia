@@ -8,7 +8,7 @@ set -euo pipefail
 
 if [[ "${1:-}" == "--version" ]]; then
   # FAKE_CAPS: more capabilities, as JSON strings separated by commas.
-  echo "{\"name\":\"cedia\",\"version\":\"0.0.0-fake\",\"protocol\":\"fake\",\"capabilities\":[\"threads\",\"threads.send\"${FAKE_CAPS:+,$FAKE_CAPS}]}"
+  echo "{\"name\":\"cedia\",\"version\":\"0.0.0-fake\",\"protocol\":\"${FAKE_PROTOCOL:-fake}\",\"capabilities\":[\"threads\",\"threads.send\"${FAKE_CAPS:+,$FAKE_CAPS}]}"
   exit 0
 fi
 

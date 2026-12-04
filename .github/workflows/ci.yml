@@ -30,6 +30,30 @@ jobs:
       - run: npm run lint
       - run: npm test
 
+  macos-smoke:
+    runs-on: macos-26
+    timeout-minutes: 25
+    env:
+      npm_config_audit: "false"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.1
+      - name: Prepare pinned VS Code
+        run: script/vscode/prepare "$RUNNER_TEMP/cedian-smoke/vscode"
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: ${{ runner.temp }}/cedian-smoke/vscode/.nvmrc
+      - run: npm ci
+      - name: Build Cedian.app
+        run: script/vscode/build-mac "$RUNNER_TEMP/cedian-smoke/vscode"
+      - name: Test the packaged app offline
+        run: |
+          arch="$(uname -m)"
+          [[ "$arch" != "x86_64" ]] || arch=x64
+          node test/smoke/packaged-offline.mjs "$RUNNER_TEMP/cedian-smoke/VSCode-darwin-$arch/Cedian.app"
+
   license:
     runs-on: ubuntu-latest
     steps:
