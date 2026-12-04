@@ -235,7 +235,11 @@
 - [ ] Review, merge and issues in Cedian (built 2026-10-29, tried in the app
   2026-11-06: description, comments, Reply, Resolve, Checks, Fix in thread and
   Issues work; the block missing after Open PR on a pushed branch is fixed;
-  Merge and the archive after it not yet tried, the test repo's CI cannot run), through the person's own `gh`, each action the command a person
+  Merge tried 2026-12-04 with `node test/smoke/merge-app.mjs <Cedian.app> <scratch repo>`:
+  Commit, Open PR, Merge (squash, branch deleted) in about 14 s on GitHub; the thread
+  was not archived after a merge from the block, since the watch never followed a PR
+  opened from the receipt (fixed: the block's read follows it, and a merge from the
+  block archives at once)), through the person's own `gh`, each action the command a person
   would type. The PR block under a thread's receipt (`pr-block.ts`,
   `cedian_daemon::pr_view`, one GraphQL read): description, comments and
   line-comment threads with their hunk (Reply, Resolve, Fix in thread,
@@ -351,8 +355,14 @@
   one, and saves or deletes one; ⌘⌥1–9 switch to the first nine; switching
   splits the editors as saved, closes what floats that the layout does not
   list and floats what it does where it rests. Checked: `vitest
-  src/blocks/layouts.test.ts`. Still to do: try the side chat, the fan,
-  tear-off and named layouts on the Mac; the old app's
+  src/blocks/layouts.test.ts`. Tried on the Mac 2026-12-04 (main efe2d74, both
+  themes) with `node test/smoke/blocks-app.mjs <Cedian.app> --shots <dir>`: 28 checks
+  through the keys and buttons (⌘; and `/btw` open a read-only side chat that answers,
+  stays out of the thread list and is deleted on close; ⌃⌥↑ fans, Escape and a click
+  fold; ↗ and a drag out of the window tear off into a window showing the thread;
+  ⌘⌥0 lists the layouts, Save Layout As writes `desktop.layout`, ⌘⌥1–9 switch). It
+  found the workbench's grid scrolled 4 px by a floating block, every part left a
+  little higher for good (fixed: the grid's split views are held at 0). The old app's
   `desktop.layout.blocks` is not read; more blocks than the Browser and a thread
 - [x] Tab completion (ghost text) with a measured latency budget (built
   2026-10-29, tried in the app on the owner's Mac): an inline-completions
