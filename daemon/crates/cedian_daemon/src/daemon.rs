@@ -16,7 +16,7 @@ use cedian_index::{
     read_memory, read_thread, session_cwd, session_lines, session_path, threads_dir,
 };
 use cedian_protocol::{Line, SessionEvent, ThreadState, VersionInfo};
-use cedian_wire::{Build, Notice, Request, Status, ThreadInfo};
+use cedian_wire::{Build, Notice, PrAction, Request, Status, ThreadInfo};
 
 use crate::{
     Cedia, auto_archive,
@@ -1115,6 +1115,9 @@ impl Daemon {
                 let shared = shared.clone();
                 std::thread::spawn(move || {
                     let view = crate::pr_view::read(&gh, &dir).map_err(|e| format!("{e:#}"));
+                    if let Ok(Some(v)) = &view {
+                        Self::saw_pr(&shared, &cwd, &thread, v.state, false);
+                    }
                     let notice = Notice::PrView {
                         thread,
                         view,
@@ -1138,6 +1141,10 @@ impl Daemon {
                         lock(&shared).thread_error(client, &thread, format!("{error:#}"));
                     }
                     let view = crate::pr_view::read(&gh, &dir).map_err(|e| format!("{e:#}"));
+                    if let Ok(Some(v)) = &view {
+                        let merging = matches!(action, PrAction::Merge { .. });
+                        Self::saw_pr(&shared, &cwd, &thread, v.state, merging);
+                    }
                     // gh can exit 0 having asked no one (a login that is not a collaborator).
                     if let Ok(Some(v)) = &view
                         && let Some(missing) = crate::pr_view::not_asked(v, &action)
