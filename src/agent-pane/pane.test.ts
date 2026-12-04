@@ -34,6 +34,41 @@ const buttons = (root: HTMLElement, text: string) => [...root.querySelectorAll("
 const labelled = (root: HTMLElement, name: string) => [...root.querySelectorAll("button")].filter((b) => b.getAttribute("aria-label") === name);
 
 describe("agent pane", () => {
+  it("renders saved preview evidence and reopens its local page", () => {
+    const opened: string[] = [];
+    const { pane, emit, last } = setup({ openPreview: url => opened.push(url) });
+    pane.openThread("t-1");
+    emit({ kind: "preview_evidence", thread: "t-1", preview: {
+      url: "http://localhost:3000/settings", worktree: "/work/task", width: 390, height: 844,
+      consoleErrors: 2, screenshot: "/9j/2Q==",
+    } });
+    const card = pane.root.querySelector(".preview-evidence")!;
+    expect(card.textContent).toContain("390 × 844");
+    expect(card.textContent).toContain("2 recent console errors");
+    expect(card.querySelector("img")?.getAttribute("src")).toBe("data:image/jpeg;base64,/9j/2Q==");
+    (card.querySelector("button") as HTMLButtonElement).click();
+    expect(opened).toEqual(["http://localhost:3000/settings"]);
+    buttons(card as HTMLElement, "Remove capture")[0]!.click();
+    expect(last()).toEqual({ op: "record_preview", thread: "t-1", preview: null });
+    emit({ kind: "preview_evidence", thread: "t-1", preview: null });
+    expect(pane.root.querySelector(".preview-evidence")).toBeNull();
+    pane.dispose();
+  });
+
+  it("never saves an in-flight preview to a different thread", () => {
+    const { pane, emit, sent } = setup();
+    pane.openThread("t-1");
+    expect(pane.previewRecorder()).toBeUndefined();
+    emit({ kind: "caught", thread: "t-1" });
+    const record = pane.previewRecorder()!;
+    const capture = { url: "http://localhost/", width: 390, height: 844, consoleErrors: 0, screenshot: "/9j/2Q==" };
+    record(capture);
+    expect(sent).toContainEqual({ op: "record_preview", thread: "t-1", preview: { ...capture, worktree: "/r" } });
+    pane.openThread("t-2");
+    expect(() => record(capture)).toThrow("The thread changed");
+    expect(sent.filter(r => r.op === "record_preview")).toHaveLength(1);
+    pane.dispose();
+  });
   it("offers a new thread a few ways to start, each filling the composer without sending", () => {
     const { pane, sent } = setup();
     const starters = [...pane.root.querySelectorAll<HTMLButtonElement>(".starters .starter")];
@@ -1065,6 +1100,20 @@ describe("agent pane, from the Mac gate", () => {
     expect(pane.thread).toBeUndefined();
     pane.projectChat();
     expect(pane.title()).toBe("Project chat");
+  });
+
+  it("keeps a single thread picker and status in the floating header as the thread updates", () => {
+    const { pane, emit } = setup();
+    const header = document.createElement("div");
+    pane.mountFloatingHeader(header);
+    emit({ kind: "threads", cwd: "/r", threads: [info({})] });
+    pane.openThread("t-1");
+    expect(header.querySelector<HTMLSelectElement>('select[aria-label="Thread"]')?.value).toBe("t-1");
+    expect(header.querySelector(".status")?.textContent).toBe("Done");
+    expect(pane.root.querySelector('select[aria-label="Thread"]')).toBeNull();
+    expect(pane.root.querySelector(".head > .r2")).not.toBeNull();
+    expect(pane.composer.getAttribute("rows")).toBe("1");
+    pane.dispose();
   });
 
   it("/btw asks the host for a side chat on the open thread, with the question after it", () => {

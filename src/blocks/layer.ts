@@ -138,11 +138,13 @@ export class BlockLayer {
     const head = el(d, "div", "pip-head");
     head.tabIndex = 0;
     head.title = "Drag to a corner, or fling it at a side to stash it. Arrow keys move it; Shift+arrows resize it.";
-    const title = el(d, "span", "pip-title");
+    const title = el(d, "div", block.mountHeader ? "pip-thread" : "pip-title");
+    block.mountHeader?.(title);
     const stash = button(d, "⇥", () => this.stash(block.kind), "ibtn pip-stash");
     stash.setAttribute("aria-label", "Stash against the side");
     stash.title = "Stash against the side";
     const expand = button(d, "⤢", () => this.expand(block.kind), "ibtn pip-expand");
+    expand.setAttribute("aria-label", "Expand floating window");
     expand.setAttribute("aria-pressed", "false");
     const dock = button(d, "⧉", () => this.dock(block.kind), "ibtn pip-dock");
     dock.setAttribute("aria-label", "Back into the editor");
@@ -187,7 +189,8 @@ export class BlockLayer {
     this.drag(pip, head);
     for (const grip of grips) this.resize(pip, grip);
     head.addEventListener("keydown", (e) => {
-      if (this.fanned && (e.key === "Enter" || e.key === " ") && e.target === head) {
+      if (e.target !== head) return;
+      if (this.fanned && (e.key === "Enter" || e.key === " ")) {
         e.preventDefault();
         return this.fold(block.kind);
       }
@@ -443,7 +446,7 @@ export class BlockLayer {
 
   private drawTitle(pip: Pip): void {
     const title = pip.block.title();
-    pip.title.textContent = title;
+    if (!pip.block.mountHeader) pip.title.textContent = title;
     pip.node.setAttribute("aria-label", `${title}, floating`);
     pip.tab.setAttribute("aria-label", `Bring back ${title}`);
     pip.tab.title = `Bring back ${title}`;
@@ -586,7 +589,7 @@ export class BlockLayer {
     let grab: { from: Point; at: Rect; samples: (Point & { t: number })[]; id: number } | undefined;
     const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
     const down = (e: PointerEvent) => {
-      if (e.button !== 0 || this.fanned || (e.target as HTMLElement).closest("button") || pip.state === "zoomed") return;
+      if (e.button !== 0 || this.fanned || (e.target as HTMLElement).closest("button, select, label") || pip.state === "zoomed") return;
       e.preventDefault();
       const at = pip.state === "parked" ? place({ corner: pip.rest.corner }, pip.size, this.frame) : this.rectOf(pip);
       grab = { from: { x: e.clientX, y: e.clientY }, at, samples: [{ x: e.clientX, y: e.clientY, t: now() }], id: e.pointerId };

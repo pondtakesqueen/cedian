@@ -42,6 +42,8 @@ export interface Block {
   readonly throwaway?: boolean;
   /** What the block's header says now: the page's title, the thread's. */
   title(): string;
+  /** Supplies interactive header content in place of the plain title. */
+  mountHeader?(slot: HTMLElement): void;
   /** Called when the title changes. */
   onTitle(listener: (title: string) => void): () => void;
   /** The space the layer gives it, in CSS pixels. */

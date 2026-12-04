@@ -6,7 +6,8 @@ import { FindBar } from "./find.js";
 import { complete, accept, tokenAt, type Completion, type Token } from "../composer/complete.js";
 import { coldLines, dropQueued, editQueued, isEmpty, sendNow, submit, type Draft, type RunChoices, mayBeCold, withColdResume } from "../composer/composer.js";
 import { button, el, select, type Wire } from "../dom/el.js";
-import type { Capability, CommandEntry, GitAction, GitState, ModelList, Notice, PermissionList, PrList, PrView, ProjectAsk, Request, Review, ThreadInfo, ResumeCost, TurnFile } from "../protocol/wire.js";
+import type { Capability, CommandEntry, GitAction, GitState, ModelList, Notice, PermissionList, PreviewEvidence, PrList, PrView, ProjectAsk, Request, Review, ThreadInfo, ResumeCost, TurnFile } from "../protocol/wire.js";
+import { previewUrl } from "../browser-panel/preview-evidence.js";
 import { summarize } from "../review/original.js";
 import { byFile, commentCount, findingCount, goesNext, openFindings, removeComment, resolveComment, reviewed, sendComments, setComments, stateLabel, stateOf, walkSteps } from "../review/notes.js";
 import { allowProject, answer, askCard, projectChanges, todoCard } from "./cards.js";
@@ -17,7 +18,7 @@ import { firstTab, prListCard, type PrListTab } from "./pr-list.js";
 import { filterOf, issuesCard, issueTask, newIssuesUi, type IssuesUi } from "./issues.js";
 import { items, withRuns, type Item, type RunMark } from "./items.js";
 import { ItemsView, type ReadingPlace, setChildren } from "./render.js";
-import { dockUnder, NEAR_BOTTOM, stickToBottom } from "./stick.js";
+import { NEAR_BOTTOM, watchLogResize } from "./stick.js";
 import { icon, type IconName } from "./icons.js";
 import { modelPicker, pickerModels } from "./model-picker.js";
 import { cancel, confirmCommit, confirmPr, editDraft, idleShip, shipNotice, startCommit, startPr, type Ship } from "./ship.js";
@@ -37,6 +38,12 @@ export interface SideSource {
   thread: string;
   title: string;
   cwd: string;
+}
+
+/** The reading position passed between panes when floating a thread. */
+export interface FloatReadingPlace {
+  place: ReadingPlace;
+  mode: ViewMode;
 }
 
 /** What the pane needs from the workbench around it. */
@@ -64,7 +71,8 @@ export interface PaneHost {
    */
   popOut?(thread: string | undefined): void;
   /** Floats `thread` (a new thread when none) over the window, in the block layer. */
-  float?(thread: string | undefined): void;
+  float?(thread: string | undefined, reading?: FloatReadingPlace): void;
+  openPreview?(url: string): void;
   /**
    * A side chat on `thread` (⌘;, `/btw`): a copy of it as it stands, floating beside it, where
    * questions about it run read-only and go nowhere else; `text` is the first question.
@@ -148,7 +156,7 @@ const ISSUES = "/issues";
 const ISSUES_ENTRY: CommandEntry = { name: "issues", description: "The repository's issues: read, comment, close, or start a thread on one", kind: "command", source: "user" };
 
 /** Notices about one thread or a new run that `reduce` alone takes in: one that leaves the state as it was is someone else's. */
-const THREAD_NOTICES: ReadonlySet<Notice["kind"]> = new Set(["blocks", "text", "caught", "status", "review", "notes", "preparing", "started", "forked", "error"]);
+const THREAD_NOTICES: ReadonlySet<Notice["kind"]> = new Set(["blocks", "text", "caught", "status", "review", "notes", "preview_evidence", "preparing", "started", "forked", "error"]);
 
 /** The thread picker's value for the project chat. */
 export const CHAT = "@chat";
@@ -243,6 +251,7 @@ export class AgentPane {
   private sideOf?: SideSource;
 
   private readonly header: HTMLElement;
+  private floatingHeader?: HTMLElement;
   private readonly log: HTMLElement;
   private itemsView: ItemsView;
   /** The thread `itemsView` holds, so another thread starts from nothing drawn. */
@@ -251,6 +260,8 @@ export class AgentPane {
   private readonly places = new Map<string, { top: number; anchor?: ReadingPlace }>();
   /** The scroll to take the thread being opened back to, once it has caught up. */
   private placeTo?: { top: number; anchor?: ReadingPlace };
+  private floatedPlace?: ReadingPlace;
+  private previewCard?: { evidence: PreviewEvidence; element: HTMLElement };
   /** Cancels the frame that draws the streamed text waiting to be drawn. */
   private cancelStreamFrame?: () => void;
   private readonly queue: HTMLElement;
@@ -265,8 +276,7 @@ export class AgentPane {
   private readonly sendButton: HTMLButtonElement;
   private readonly off: () => void;
   private readonly offPicker: () => void;
-  private readonly unstick: () => void;
-  private readonly undock: () => void;
+  private readonly unwatchLogResize: () => void;
   /**
    * What the header, composer and queue were last drawn from. A notice that leaves them the same
    * leaves their elements in place, so a menu open on a chip, a press on a button and the focus
@@ -311,7 +321,6 @@ export class AgentPane {
     });
     this.log.setAttribute("role", "log");
     this.log.setAttribute("aria-live", "polite");
-    this.unstick = stickToBottom(this.log);
     this.queue = el(doc, "div", "queue");
     const composer = el(doc, "div", "composer");
     this.popup = el(doc, "div", "popup");
@@ -333,7 +342,7 @@ export class AgentPane {
     this.pinned = el(doc, "div", "pinned");
     dock.append(this.pinned, this.queue, composer);
     this.root.append(this.header, this.log, dock);
-    this.undock = dockUnder(this.root, this.log, dock);
+    this.unwatchLogResize = watchLogResize(this.root, this.log, dock);
     this.unwatchSize = this.watchSize();
     // A link in an answer opens outside the workbench, as the PR chip's does; it never navigates the window.
     this.log.addEventListener("click", (e) => {
@@ -385,8 +394,7 @@ export class AgentPane {
     this.offPicker();
     this.clearStreamPaint();
     this.findBar.close(false);
-    this.unstick();
-    this.undock();
+    this.unwatchLogResize();
     this.unwatchSize();
     if (this.state.thread) this.wire.request({ op: "close", thread: this.state.thread });
   }
@@ -449,6 +457,7 @@ export class AgentPane {
     // A side chat stays on its thread: it closes, it moves to no other.
     if (this.sideOf) return;
     this.leave();
+    this.floatedPlace = undefined;
     this.chat = false;
     this.state = openState(this.host.cwd);
     this.ship = idleShip();
@@ -456,10 +465,15 @@ export class AgentPane {
     this.input.focus();
   }
 
-  openThread(id: string): void {
+  openThread(id: string, reading?: FloatReadingPlace): void {
     this.chat = id === coordinatorThread(this.threads)?.id;
     if (id === this.state.thread) return this.render();
     this.leave();
+    this.floatedPlace = reading?.place;
+    if (reading) {
+      this.viewMode = reading.mode;
+      this.viewModeChosen = true;
+    }
     this.chosen.delete("model");
     this.chosen.delete("effort");
     this.chosen.delete("permission");
@@ -553,8 +567,30 @@ export class AgentPane {
   float(): void {
     if (!this.host.float || this.sideOf) return;
     const thread = this.state.thread;
-    this.host.float(thread);
+    const log = this.log;
+    const reading = thread && log.scrollHeight - log.scrollTop - log.clientHeight >= NEAR_BOTTOM
+      ? this.itemsView.readingPlace(log)
+      : undefined;
+    this.host.float(thread, reading ? { place: reading, mode: this.viewMode } : undefined);
     if (thread) this.newThread();
+  }
+
+  /** Moves the thread picker and status into the floating block's header. */
+  mountFloatingHeader(slot: HTMLElement): void {
+    this.floatingHeader = slot;
+    this.input.rows = 1;
+    this.renderHeader();
+  }
+
+  /** Bind the capture to the thread selected when the owner pressed Record. */
+  previewRecorder(): ((capture: Omit<PreviewEvidence, "worktree">) => void) | undefined {
+    const thread = this.state.thread;
+    if (!thread || this.sideOf || !this.state.caught) return undefined;
+    const worktree = this.cwd;
+    return capture => {
+      if (this.state.thread !== thread || !this.root.isConnected) throw new Error("The thread changed while recording. Open the thread and try again.");
+      this.wire.request({ op: "record_preview", thread, preview: { ...capture, worktree } });
+    };
   }
 
   /** Opens the open thread's review in a window of its own. */
@@ -1206,7 +1242,7 @@ export class AgentPane {
       const box = entries.at(-1)?.contentRect;
       if (!box) return;
       this.hidden = box.width === 0 && box.height === 0;
-      if (!this.hidden && this.stale) this.render();
+      if (!this.hidden && (this.stale || (this.floatedPlace && this.state.caught))) this.render();
     });
     observer.observe(this.root);
     return () => observer.disconnect();
@@ -1261,7 +1297,12 @@ export class AgentPane {
       this.drawnMeta = meta;
       this.headMeta = this.sideOf ? this.sideMetaRow() : this.metaRow(open);
     }
-    if (this.header.firstChild !== this.headTop || this.header.lastChild !== this.headMeta) this.header.replaceChildren(this.headTop, this.headMeta);
+    if (this.floatingHeader) {
+      setChildren(this.floatingHeader, [this.headTop]);
+      setChildren(this.header, [this.headMeta]);
+    } else if (this.header.firstChild !== this.headTop || this.header.lastChild !== this.headMeta) {
+      this.header.replaceChildren(this.headTop, this.headMeta);
+    }
   }
 
   /** The thread (its picker, read as a title), how it stands, and the window buttons. */
@@ -1465,7 +1506,8 @@ export class AgentPane {
       }
     } else {
       const items = this.shownItems();
-      if (this.state.caught && this.placeTo?.anchor) restoreIndex = this.itemsView.showPlace(items, this.placeTo.anchor);
+      const anchor = this.floatedPlace ?? this.placeTo?.anchor;
+      if (this.state.caught && anchor) restoreIndex = this.itemsView.showPlace(items, anchor);
       parts.push(this.itemsView.update(items));
       if (!this.state.caught) parts.push(el(d, "div", "small loading", "Loading thread…"));
     }
@@ -1478,6 +1520,8 @@ export class AgentPane {
     if (this.state.review && this.state.review.files.length > 0 && !isRunning(this.state)) parts.push(this.reviewCard(this.state.review));
     if (this.state.notes?.comments.length) parts.push(this.commentsCard(this.state.notes.comments));
     if (this.state.notes?.reviewing || this.state.notes?.review) parts.push(this.codeReviewCard());
+    if (this.state.preview) parts.push(this.renderPreview(this.state.preview));
+    else this.previewCard = undefined;
     // A commit started from the Git card shows here too, with or without a review.
     if (this.shipShown()) parts.push(this.shipCard());
     if (this.gitOpen && this.state.thread) parts.push(this.gitCard());
@@ -1487,12 +1531,43 @@ export class AgentPane {
     if (this.rewinding && this.rewinding.thread === this.state.thread) parts.push(this.rewindCard(this.rewinding));
     if (this.state.error) parts.push(el(d, "div", "error bad", this.state.error));
     setChildren(this.log, parts);
-    if (this.placeTo !== undefined && this.state.caught) {
+    if (this.floatedPlace && this.state.caught && this.log.clientHeight > 0) {
+      if (restoreIndex !== undefined) this.itemsView.restorePlace(this.log, this.floatedPlace, restoreIndex);
+      this.floatedPlace = undefined;
+      this.placeTo = undefined;
+    } else if (!this.floatedPlace && this.placeTo !== undefined && this.state.caught) {
       if (this.placeTo.anchor && restoreIndex !== undefined) this.itemsView.restorePlace(this.log, this.placeTo.anchor, restoreIndex);
       else this.log.scrollTop = this.placeTo.top;
       this.placeTo = undefined;
     } else if (nearBottom || this.placeTo !== undefined) this.log.scrollTop = this.log.scrollHeight;
     this.findBar.refresh();
+  }
+
+  private renderPreview(evidence: PreviewEvidence): HTMLElement {
+    if (this.previewCard?.evidence === evidence) return this.previewCard.element;
+    const d = this.doc;
+    const card = el(d, "div", "card preview-evidence");
+    const summary = el(d, "details");
+    const shot = el(d, "img");
+    shot.alt = "Saved screenshot of the preview";
+    shot.src = `data:image/jpeg;base64,${evidence.screenshot}`;
+    summary.append(el(d, "summary", "", "Screenshot"), shot);
+    const errors = evidence.consoleErrors;
+    card.append(
+      el(d, "strong", "", "Preview captured"),
+      el(d, "div", "small preview-route", evidence.url),
+      el(d, "div", "small", `${evidence.width} × ${evidence.height} · ${errors} recent console ${errors === 1 ? "error" : "errors"}`),
+      el(d, "div", "small preview-route", `Thread folder: ${evidence.worktree}`),
+      summary,
+    );
+    const actions = el(d, "div", "row");
+    const url = previewUrl(evidence.url);
+    if (url && this.host.openPreview) actions.append(button(d, "Open preview", () => this.host.openPreview?.(url), "btn small"));
+    const thread = this.state.thread;
+    if (thread) actions.append(button(d, "Remove capture", () => this.wire.request({ op: "record_preview", thread, preview: null }), "btn small"));
+    card.append(actions);
+    this.previewCard = { evidence, element: card };
+    return card;
   }
 
   /** The thread's PR: where it stands; a click opens it. */

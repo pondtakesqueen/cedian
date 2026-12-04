@@ -1,20 +1,16 @@
-// Keeps the agent pane's log at its newest message while the pane is resized. A redraw already
-// scrolls to the end when the log was near it; a resize does not redraw, yet the same messages
-// wrap onto more or fewer lines, so without this the newest one slid up to 199 px out of view
-// while dragging a divider (measured on the mockup's 220–720 px sweep).
-
 /** Within this of the end counts as at the bottom, as `renderLog`'s redraw has it. */
 export const NEAR_BOTTOM = 40;
 
 /**
- * Follows `log`'s size; returns what stops it. Without a ResizeObserver it does nothing. A log at
- * its end stays there; one the person scrolled up keeps the message they were reading in place, as
- * the pane narrows and rewraps (a file opening beside it) or comes back after being hidden, where
- * the log once fell to its top (UI review 2026-12-03).
+ * Keeps the reading place as the log rewraps and gives it bottom padding as the dock grows.
+ * Returns what stops both observations. Without a ResizeObserver it does nothing.
  */
-export function stickToBottom(log: HTMLElement, Observer: typeof ResizeObserver | undefined = globalThis.ResizeObserver): () => void {
+export function watchLogResize(root: HTMLElement, log: HTMLElement, dock: HTMLElement, Observer: typeof ResizeObserver | undefined = globalThis.ResizeObserver): () => void {
   if (!Observer) return () => {};
   let atBottom = true;
+  // The dock uses the current gap even if a hidden or resized log can't update its reading anchor.
+  let dockAtBottom = true;
+  const nearBottom = () => log.scrollHeight - log.scrollTop - log.clientHeight < NEAR_BOTTOM;
   /** Where the person was reading: the scroll, and the message at the log's top with its offset. */
   let kept: { top: number; anchor?: Element; offset: number; width: number; height: number } | undefined;
   /** When the person last touched the log: a scroll without input is the browser's. */
@@ -27,7 +23,7 @@ export function stickToBottom(log: HTMLElement, Observer: typeof ResizeObserver 
       if (kept.anchor.isConnected && log.contains(kept.anchor)) log.scrollTop += top(kept.anchor) - top(log) - kept.offset;
     } else log.scrollTop = kept.top;
   };
-  const onScroll = () => {
+  const rememberLogScroll = () => {
     // Hidden (no size), or a size change the observer has not seen yet: the browser moved the
     // scroll, not the person.
     if (log.clientHeight === 0) return;
@@ -38,21 +34,32 @@ export function stickToBottom(log: HTMLElement, Observer: typeof ResizeObserver 
       restore();
       return;
     }
-    atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < NEAR_BOTTOM;
+    atBottom = nearBottom();
     const anchor = atBottom ? undefined : anchorOf(log);
     kept = { top: log.scrollTop, anchor, offset: anchor ? top(anchor) - top(log) : 0, width: log.clientWidth, height: log.clientHeight };
   };
+  const onScroll = () => {
+    rememberLogScroll();
+    dockAtBottom = nearBottom();
+  };
   log.addEventListener("scroll", onScroll, { passive: true });
   for (const type of ["wheel", "keydown", "pointerdown", "touchstart"]) log.addEventListener(type, touch, { passive: true });
-  const observer = new Observer(() => {
+  const logObserver = new Observer(() => {
     if (log.clientHeight === 0) return;
     if (atBottom) log.scrollTop = log.scrollHeight;
     else restore();
     if (kept) kept = { ...kept, top: log.scrollTop, width: log.clientWidth, height: log.clientHeight };
   });
-  observer.observe(log);
+  logObserver.observe(log);
+  // Register after the log observer so a delivery involving both keeps its existing order.
+  const dockObserver = new Observer(() => {
+    root.style.setProperty("--dock-h", `${dock.offsetHeight}px`);
+    if (dockAtBottom) log.scrollTop = log.scrollHeight;
+  });
+  dockObserver.observe(dock);
   return () => {
-    observer.disconnect();
+    logObserver.disconnect();
+    dockObserver.disconnect();
     log.removeEventListener("scroll", onScroll);
     for (const type of ["wheel", "keydown", "pointerdown", "touchstart"]) log.removeEventListener(type, touch);
   };
@@ -87,27 +94,4 @@ export function anchorOf(log: HTMLElement): Element | undefined {
     }
     return node;
   }
-}
-
-/**
- * Lets the log run under a floating dock (the queue and composer): `--dock-h` on `root` follows the
- * dock's height for the log's bottom padding, so its last message still ends above the dock, and a
- * log that was at its end stays there as the dock grows (a longer draft, an attachment).
- */
-export function dockUnder(root: HTMLElement, log: HTMLElement, dock: HTMLElement, Observer: typeof ResizeObserver | undefined = globalThis.ResizeObserver): () => void {
-  if (!Observer) return () => {};
-  let atBottom = true;
-  const onScroll = () => {
-    atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < NEAR_BOTTOM;
-  };
-  log.addEventListener("scroll", onScroll, { passive: true });
-  const observer = new Observer(() => {
-    root.style.setProperty("--dock-h", `${dock.offsetHeight}px`);
-    if (atBottom) log.scrollTop = log.scrollHeight;
-  });
-  observer.observe(dock);
-  return () => {
-    observer.disconnect();
-    log.removeEventListener("scroll", onScroll);
-  };
 }

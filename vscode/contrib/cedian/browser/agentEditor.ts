@@ -167,7 +167,7 @@ export class CedianAgentEditor extends EditorPane {
 			},
 			// As from the side pane: the thread floats over the main window and this pane goes on to a
 			// new one. Without it Float Thread, from the palette or the pane's button, did nothing here.
-			float: thread => { this.commands.executeCommand('cedian.floatThread', thread ?? null); },
+			float: (thread, reading) => { this.commands.executeCommand('cedian.floatThread', thread ?? null, reading); },
 		}));
 		const wire = CedianPanes.wire(this.daemon.client);
 		// VS Code makes every element from the main window's document, a popped-out window's included.

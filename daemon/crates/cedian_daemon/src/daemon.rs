@@ -80,6 +80,7 @@ pub struct Daemon {
     drafts: ComposerDrafts,
     /// Each thread's line comments and code review, under `<state dir>/notes`.
     notes: ThreadStore<cedian_wire::Notes>,
+    previews: ThreadStore<Option<cedian_wire::PreviewEvidence>>,
     /// The threads directories windows show, as last listed.
     prints: Fingerprints,
     seen: Seen,
@@ -162,6 +163,7 @@ impl Daemon {
             decisions: ThreadStore::new(state_dir, "review"),
             drafts: ComposerDrafts::new(state_dir),
             notes: ThreadStore::new(state_dir, "notes"),
+            previews: ThreadStore::new(state_dir, "preview-evidence"),
             prints: Fingerprints::default(),
             seen: Seen::new(state_dir),
             started: HashSet::new(),
@@ -606,6 +608,39 @@ impl Daemon {
 
     pub fn handle(shared: &Shared, client: ClientId, request: Request) {
         match request {
+            Request::RecordPreview { thread, preview } => {
+                let mut daemon = lock(shared);
+                if !daemon
+                    .clients
+                    .get(&client)
+                    .is_some_and(|c| c.open.contains(&thread))
+                {
+                    daemon.thread_error(
+                        client,
+                        &thread,
+                        "Open the thread before recording a preview".into(),
+                    );
+                } else if preview
+                    .as_ref()
+                    .is_some_and(|p| !crate::preview_evidence::valid(p))
+                {
+                    daemon.thread_error(client, &thread, "Could not record the preview. Open a localhost page and try a smaller viewport".into());
+                } else if let Err(error) = daemon.previews.save(&thread, &preview) {
+                    daemon.thread_error(
+                        client,
+                        &thread,
+                        format!("Could not save preview evidence: {error:#}"),
+                    );
+                } else {
+                    daemon.tell_readers(
+                        &thread,
+                        &Notice::PreviewEvidence {
+                            thread: thread.clone(),
+                            preview,
+                        },
+                    );
+                }
+            }
             Request::LoadDraft { cwd, slot } => {
                 let mut daemon = lock(shared);
                 match daemon.drafts.load(&cwd, &slot) {
@@ -1922,6 +1957,15 @@ impl Daemon {
                 Notice::Notes {
                     thread: thread.to_owned(),
                     notes,
+                },
+            );
+        }
+        if let Some(preview) = self.previews.load(thread) {
+            self.send(
+                client,
+                Notice::PreviewEvidence {
+                    thread: thread.to_owned(),
+                    preview: Some(preview),
                 },
             );
         }
