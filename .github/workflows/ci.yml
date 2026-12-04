@@ -31,6 +31,7 @@ jobs:
       - run: npm test
 
   macos-smoke:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     runs-on: macos-26
     timeout-minutes: 25
     env:
@@ -47,6 +48,10 @@ jobs:
           node-version-file: ${{ runner.temp }}/cedian-smoke/vscode/.nvmrc
       - run: npm ci
       - name: Build Cedian.app
+        env:
+          # VS Code's ripgrep installer queries GitHub Releases. Authenticate
+          # that download to avoid the shared runner's anonymous rate limit.
+          GITHUB_TOKEN: ${{ github.token }}
         run: script/vscode/build-mac "$RUNNER_TEMP/cedian-smoke/vscode"
       - name: Test the packaged app offline
         run: |

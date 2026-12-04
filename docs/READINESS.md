@@ -443,11 +443,15 @@
   cut off ("not run: the plan arrived before this call ran") and never
   retried, and its answer then said the read tool rejects video files
 
-## Known gaps
+## Packaged app smoke
+
 - The `macos-smoke` CI job builds the packaged app from the pinned VS Code source
   and runs `node test/smoke/packaged-offline.mjs <Cedian.app>`. It uses the daemon's
   recorded cedia fixture and a localhost page to check launch, reopening a thread
   at the same paragraph, and saving and removing a Browser Preview.
+
+## Known gaps
+
 - 6 permissive-but-non-MIT transitive deps (typify ×4 build-only, foldhash
   ×2) are accepted under the permissive policy (spec §9, 2026-10-28); keep
   their attribution in THIRD_PARTY_NOTICES.md
