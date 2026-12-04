@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // The live pane against a fake daemon: what it asks for, and what it draws from the answers.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Notice, Request, Review, ThreadInfo } from "../protocol/wire";
 import { AgentPane, CHAT, modelOptions, STARTERS, threadList, threadSearch, type PaneHost } from "./pane";
 
@@ -34,6 +34,41 @@ const buttons = (root: HTMLElement, text: string) => [...root.querySelectorAll("
 const labelled = (root: HTMLElement, name: string) => [...root.querySelectorAll("button")].filter((b) => b.getAttribute("aria-label") === name);
 
 describe("agent pane", () => {
+  it("renders saved preview evidence and reopens its local page", () => {
+    const opened: string[] = [];
+    const { pane, emit, last } = setup({ openPreview: url => opened.push(url) });
+    pane.openThread("t-1");
+    emit({ kind: "preview_evidence", thread: "t-1", preview: {
+      url: "http://localhost:3000/settings", worktree: "/work/task", width: 390, height: 844,
+      consoleErrors: 2, screenshot: "/9j/2Q==",
+    } });
+    const card = pane.root.querySelector(".preview-evidence")!;
+    expect(card.textContent).toContain("390 × 844");
+    expect(card.textContent).toContain("2 recent console errors");
+    expect(card.querySelector("img")?.getAttribute("src")).toBe("data:image/jpeg;base64,/9j/2Q==");
+    (card.querySelector("button") as HTMLButtonElement).click();
+    expect(opened).toEqual(["http://localhost:3000/settings"]);
+    buttons(card as HTMLElement, "Remove capture")[0]!.click();
+    expect(last()).toEqual({ op: "record_preview", thread: "t-1", preview: null });
+    emit({ kind: "preview_evidence", thread: "t-1", preview: null });
+    expect(pane.root.querySelector(".preview-evidence")).toBeNull();
+    pane.dispose();
+  });
+
+  it("never saves an in-flight preview to a different thread", () => {
+    const { pane, emit, sent } = setup();
+    pane.openThread("t-1");
+    expect(pane.previewRecorder()).toBeUndefined();
+    emit({ kind: "caught", thread: "t-1" });
+    const record = pane.previewRecorder()!;
+    const capture = { url: "http://localhost/", width: 390, height: 844, consoleErrors: 0, screenshot: "/9j/2Q==" };
+    record(capture);
+    expect(sent).toContainEqual({ op: "record_preview", thread: "t-1", preview: { ...capture, worktree: "/r" } });
+    pane.openThread("t-2");
+    expect(() => record(capture)).toThrow("The thread changed");
+    expect(sent.filter(r => r.op === "record_preview")).toHaveLength(1);
+    pane.dispose();
+  });
   it("offers a new thread a few ways to start, each filling the composer without sending", () => {
     const { pane, sent } = setup();
     const starters = [...pane.root.querySelectorAll<HTMLButtonElement>(".starters .starter")];
@@ -55,6 +90,41 @@ describe("agent pane", () => {
     expect(answer.textContent).toBe("one two three");
     pane.dispose();
   });
+  it("restores the same old message and offset after switching away and back", () => {
+    const { pane, emit } = setup();
+    const log = pane.root.querySelector<HTMLElement>(".log")!;
+    Object.defineProperties(log, { scrollHeight: { value: 5000 }, clientHeight: { value: 100 } });
+    const geometry = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this === log) return new DOMRect(0, 0, 300, 100);
+      const messages = [...log.querySelectorAll(".ubub")];
+      const descendants = this.classList.contains("history-batch") ? [...this.querySelectorAll(".ubub")] : [this.closest(".ubub")!];
+      const first = messages.indexOf(descendants[0]!);
+      return first < 0 ? new DOMRect() : new DOMRect(0, first * 20 - log.scrollTop, 300, descendants.length * 20);
+    });
+    const message = (text: string) => ({ kind: "user" as const, text, images: [] });
+    const history = Array.from({ length: 230 }, (_, index) => message(`Message ${index}`));
+    const load = (blocks: typeof history) => {
+      emit({ kind: "blocks", thread: "t-1", from: 0, blocks, run_cost: 0 });
+      emit({ kind: "caught", thread: "t-1" });
+    };
+    try {
+      pane.openThread("t-1");
+      load(history);
+      pane.root.querySelector<HTMLButtonElement>(".earlier")!.click();
+      expect(log.querySelector(".ubub")?.textContent).toContain("Message 0");
+      log.scrollTop = 7;
+      pane.openThread("t-2");
+      pane.openThread("t-1");
+      load([message("An older message arrived"), ...history]);
+      const original = [...log.querySelectorAll(".ubub")].find((node) => node.textContent === "Message 0");
+      expect(original?.getBoundingClientRect().top).toBe(-7);
+      expect(log.scrollTop).toBe(27);
+    } finally {
+      pane.dispose();
+      geometry.mockRestore();
+    }
+  });
+
   it("restores the matching composer draft and clears it when sent", () => {
     const { pane, sent, emit } = setup({ draftSlot: "project" });
     expect(sent).toContainEqual({ op: "load_draft", cwd: "/r", slot: "project" });
@@ -351,12 +421,54 @@ describe("agent pane", () => {
     expect(buttons(pane.root, "Approve")[0]!.disabled).toBe(false);
   });
 
+  it("keeps a merged checkout's review readable and restores actions for fresh work", () => {
+    const { pane, emit } = setup();
+    emit({ kind: "welcome", daemon: "0", cedia: { Ok: { name: "cedia", version: "1", protocol: "x", capabilities: ["threads.restore-json"] } } } as Notice);
+    emit({ kind: "threads", cwd: "/r", threads: [info({})] });
+    pane.openThread("t-1");
+    const path = "src/a.ts";
+    const review = { files: [{ path, added: 1, removed: 0, binary: false, hunks: [{ id: "a", state: "pending" }] }] };
+    emit({ kind: "review", thread: "t-1", review } as Notice);
+    emit({ kind: "turn", thread: "t-1", files: [{ path, added: 1, removed: 0 }] });
+    expect(buttons(pane.root, "Undo")).toHaveLength(1);
+    expect(buttons(pane.root, "Reject")).toHaveLength(1);
+
+    const merged = { number: 7, url: "u", title: "Fix it", body: "", state: "merged", draft: false, author: "x", mine: true, head: "h", base: "main", additions: 1, deletions: 0, commits: 1, changed_files: 1, conflict: false, behind: false, review_decision: null, reviewers: [], labels: [], closes: [], checks: [], comments: [], threads: [], history: [], auto_merge: null };
+    emit({ kind: "pr_view", thread: "t-1", view: { Ok: { ...merged, merged_checkout: true } } } as Notice);
+    expect(buttons(pane.root, "Open diff")).toHaveLength(1);
+    for (const action of ["Undo", "Redo", "Accept all", "Accept", "Reject"]) {
+      expect(buttons(pane.root, action)).toHaveLength(0);
+    }
+    expect(pane.root.querySelector(".card.review")?.textContent).not.toContain("to review");
+
+    emit({ kind: "pr_view", thread: "t-1", view: { Ok: merged } } as Notice);
+    expect(buttons(pane.root, "Undo")).toHaveLength(1);
+    expect(buttons(pane.root, "Reject")).toHaveLength(1);
+  });
+
   it("a pushed branch's PR shows its block without the PR watch", () => {
     const { pane, emit, last } = setup();
     emit({ kind: "threads", cwd: "/r", threads: [info({ cwd: "/r/.cedian/worktrees/a" })] });
     pane.openThread("t-1");
     emit({ kind: "git", thread: "t-1", state: { Ok: { branch: "b", base: "origin/main", ahead: 1, behind: 0, upstream: "origin/b", unpushed: 0, changed: 0 } } });
     expect(last()).toEqual({ op: "pr_view", cwd: "/r", thread: "t-1" });
+  });
+
+  it("opens the existing PR from the Git card even when it is unwatched", () => {
+    const urls: string[] = [];
+    const { pane, emit } = setup({ openUrl: (url) => urls.push(url) });
+    emit({ kind: "welcome", daemon: "0", cedia: { Ok: { name: "cedia", version: "1", protocol: "x", capabilities: ["pr"] } } });
+    emit({ kind: "threads", cwd: "/r", threads: [info({})] });
+    pane.openThread("t-1");
+    emit({ kind: "git", thread: "t-1", state: { Ok: { branch: "fix", base: "origin/main", ahead: 1, behind: 0, upstream: "origin/fix", unpushed: 0, changed: 0 } } });
+    const url = "https://example.test/pull/7";
+    const view = { number: 7, url, title: "Fix it", body: "", state: "open" as const, draft: false, author: "x", mine: true, head: "fix", base: "main", additions: 1, deletions: 0, commits: 1, changed_files: 1, conflict: false, behind: false, review_decision: null, reviewers: [], labels: [], closes: [], checks: [], comments: [], threads: [], history: [], auto_merge: null };
+    emit({ kind: "pr_view", thread: "t-1", view: { Ok: view } });
+    pane.root.querySelector<HTMLButtonElement>(".chip.git")!.click();
+    const main = pane.root.querySelector<HTMLButtonElement>(".card.git .quick-main")!;
+    expect(main.textContent).toBe("View PR");
+    main.click();
+    expect(urls).toEqual([url]);
   });
 
   it("a PR opened after the push is read again, so its block shows without reopening", () => {
@@ -988,6 +1100,20 @@ describe("agent pane, from the Mac gate", () => {
     expect(pane.thread).toBeUndefined();
     pane.projectChat();
     expect(pane.title()).toBe("Project chat");
+  });
+
+  it("keeps a single thread picker and status in the floating header as the thread updates", () => {
+    const { pane, emit } = setup();
+    const header = document.createElement("div");
+    pane.mountFloatingHeader(header);
+    emit({ kind: "threads", cwd: "/r", threads: [info({})] });
+    pane.openThread("t-1");
+    expect(header.querySelector<HTMLSelectElement>('select[aria-label="Thread"]')?.value).toBe("t-1");
+    expect(header.querySelector(".status")?.textContent).toBe("Done");
+    expect(pane.root.querySelector('select[aria-label="Thread"]')).toBeNull();
+    expect(pane.root.querySelector(".head > .r2")).not.toBeNull();
+    expect(pane.composer.getAttribute("rows")).toBe("1");
+    pane.dispose();
   });
 
   it("/btw asks the host for a side chat on the open thread, with the question after it", () => {

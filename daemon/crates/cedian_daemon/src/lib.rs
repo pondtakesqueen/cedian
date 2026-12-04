@@ -26,6 +26,7 @@ mod native_browser;
 mod notes;
 mod pr_view;
 mod pr_watch;
+mod preview_evidence;
 mod project_request;
 mod push;
 mod record;

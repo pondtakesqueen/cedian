@@ -14,7 +14,7 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { IBrowserViewCDPService, type IBrowserViewModel } from '../../browserView/common/browserView.js';
 import { BrowserEditor, BrowserEditorContribution, BrowserWidgetLocation, type IBrowserEditorWidget, type IContainerLayoutOverride } from '../../browserView/electron-browser/browserEditor.js';
-import { attach, browserServices, devServersIn, runDevServer, type BrowserServices } from '../browser/browserEditor.js';
+import { attach, browserServices, devServersIn, runDevServer, shownPane, type BrowserServices } from '../browser/browserEditor.js';
 import type { DevServer } from '../browser/browser-panel/launch.js';
 import { Cdp } from '../browser/browser-panel/cdp.js';
 import { PageRelay, type BrowserChannel, type CdpMessage } from '../browser/browser-panel/relay.js';
@@ -42,6 +42,8 @@ class CedianNativeTools extends BrowserEditorContribution {
 	private readonly list = $('.cl');
 	private readonly picker = $('button.cedian-native-pick', { type: 'button', 'aria-label': 'Select an element', 'aria-pressed': 'false', title: 'Select an element for the agent' }, '⌖');
 	private readonly pickWidget: IBrowserEditorWidget = { location: BrowserWidgetLocation.PostUrl, element: this.picker, order: 50 };
+	private readonly capture = $('button.cedian-native-servers', { type: 'button', title: 'Save a localhost screenshot and viewport to the current thread' }, 'Record preview');
+	private readonly captureWidget: IBrowserEditorWidget = { location: BrowserWidgetLocation.PostUrl, element: this.capture, order: 60 };
 	private readonly servers = $('button.cedian-native-servers', { type: 'button', 'aria-haspopup': 'menu', title: 'Start one of the project\'s dev servers and open it here' }, 'Dev servers ▾');
 	private readonly serversWidget: IBrowserEditorWidget = { location: BrowserWidgetLocation.PostUrl, element: this.servers, order: 40 };
 	private serverList: DevServer[] = [];
@@ -64,6 +66,7 @@ class CedianNativeTools extends BrowserEditorContribution {
 		append(this.strip, this.head, this.list);
 		this.head.addEventListener('click', () => this.toggle());
 		this.picker.addEventListener('click', () => this.togglePick());
+		this.capture.addEventListener('click', () => { void this.recordPreview(); });
 		this.servers.hidden = true;
 		this.servers.addEventListener('click', () => { void this.showServers(); });
 		void this.readServers();
@@ -72,7 +75,7 @@ class CedianNativeTools extends BrowserEditorContribution {
 	}
 
 	override get widgets(): readonly IBrowserEditorWidget[] {
-		return [this.serversWidget, this.pickWidget];
+		return [this.serversWidget, this.pickWidget, this.captureWidget];
 	}
 
 	override onContainerCreated(container: HTMLElement): void {
@@ -159,6 +162,26 @@ class CedianNativeTools extends BrowserEditorContribution {
 			void session.stopInspect();
 		} else {
 			void session.inspect().catch(e => this.services.notifications.warn(`Couldn't select an element: ${e instanceof Error ? e.message : e}`));
+		}
+	}
+
+	private async recordPreview(): Promise<void> {
+		const session = this.session;
+		if (!session || this.capture.disabled) {
+			return;
+		}
+		const record = shownPane()?.previewRecorder();
+		if (!record) {
+			this.services.notifications.warn('Open a thread beside the Browser, then record the preview.');
+			return;
+		}
+		this.capture.disabled = true;
+		try {
+			record(await session.capturePreview());
+		} catch (e) {
+			this.services.notifications.warn(e instanceof Error ? e.message : String(e));
+		} finally {
+			this.capture.disabled = false;
 		}
 	}
 

@@ -50,7 +50,10 @@ pub fn read(gh: &Gh, dir: &Path) -> anyhow::Result<Option<PrView>> {
         return Ok(None);
     };
     let value = graphql::read(gh, dir, pr.number, QUERY)?;
-    parse(&value).map(Some)
+    let mut view = parse(&value)?;
+    view.merged_checkout =
+        view.state == PrViewState::Merged && crate::git_state::at_clean_head(dir, &pr.head_ref_oid);
+    Ok(Some(view))
 }
 
 fn n(v: &Value, key: &str) -> u32 {
@@ -199,6 +202,7 @@ pub fn parse(value: &Value) -> anyhow::Result<PrView> {
             "CLOSED" => PrViewState::Closed,
             _ => PrViewState::Open,
         },
+        merged_checkout: false,
         draft: pr.get("isDraft").and_then(Value::as_bool).unwrap_or(false),
         mine: !me.is_empty() && me == author,
         author,

@@ -101,6 +101,14 @@ fn base(dir: &Path) -> Option<String> {
     })
 }
 
+/// True when this checkout has no changes of its own since the given commit.
+pub fn at_clean_head(dir: &Path, oid: &str) -> bool {
+    !oid.is_empty()
+        && git(dir, &["rev-parse", "--verify", "HEAD"]).is_ok_and(|head| head.trim() == oid)
+        && git(dir, &["status", "--porcelain=v1", "--untracked-files=all"])
+            .is_ok_and(|status| status.is_empty())
+}
+
 /// Where `dir` stands; with `fetch`, after fetching the remote. A failed fetch is kept in the
 /// state, and the counts are then against what was fetched before.
 pub fn read(dir: &Path, fetch: bool) -> anyhow::Result<GitState> {
@@ -228,6 +236,21 @@ mod tests {
         let mut all = vec!["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q"];
         all.extend_from_slice(args);
         run(dir, &all);
+    }
+
+    #[test]
+    fn a_merged_checkout_with_hidden_untracked_files_is_dirty() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let repo = dir.path();
+        run(repo, &["init", "-q"]);
+        commit(repo, &["--allow-empty", "-m", "merged"]);
+        let head = git(repo, &["rev-parse", "HEAD"]).expect("HEAD");
+        let head = head.trim();
+        assert!(at_clean_head(repo, head));
+        run(repo, &["config", "status.showUntrackedFiles", "no"]);
+        std::fs::write(repo.join("draft.txt"), "new work").expect("draft");
+
+        assert!(!at_clean_head(repo, head));
     }
 
     #[test]

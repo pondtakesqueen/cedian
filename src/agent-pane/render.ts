@@ -2,6 +2,7 @@
 // (the workbench's, or a test's). Text always goes in as text, never as HTML; an answer's
 // Markdown is drawn as elements (markdown.ts).
 import type { Item, ToolRow } from "./items.js";
+import { anchorOf } from "./stick.js";
 import { markdown } from "./markdown.js";
 import { workedFor } from "./work.js";
 
@@ -20,6 +21,14 @@ export function renderItems(doc: Document, items: Item[]): HTMLElement {
  */
 /** Items to a history batch (see `update`). */
 const BATCH = 64;
+
+export interface ReadingPlace {
+  index: number;
+  item: Item;
+  childPath: number[];
+  offset: number;
+  itemOffset: number;
+}
 
 export class ItemsView {
   /** How many of the latest items a thread opens with, and how many more each step up draws. */
@@ -100,6 +109,51 @@ export class ItemsView {
     this.drawn = next;
     this.changed = changed;
     return this.root;
+  }
+
+  readingPlace(log: HTMLElement): ReadingPlace | undefined {
+    const anchor = anchorOf(log);
+    if (!anchor) return undefined;
+    const index = this.drawn.findIndex((row) => row?.node.contains(anchor));
+    const row = this.drawn[index];
+    if (!row) return undefined;
+    const childPath: number[] = [];
+    for (let child = anchor; child !== row.node; child = child.parentElement!) {
+      childPath.unshift(Array.prototype.indexOf.call(child.parentElement!.children, child));
+    }
+    const edge = log.getBoundingClientRect().top;
+    return { index, item: row.item, childPath, offset: anchor.getBoundingClientRect().top - edge, itemOffset: row.node.getBoundingClientRect().top - edge };
+  }
+
+  /** Render the saved item and a page of context above it as well as the newer items. */
+  showPlace(items: Item[], place: ReadingPlace): number | undefined {
+    const matches = (item: Item) => {
+      if (item.k === "user" && place.item.k === "user" && item.run && place.item.run) return item.run.id === place.item.run.id;
+      return same(item, place.item);
+    };
+    let index = place.index;
+    if (!items[index] || !matches(items[index])) {
+      index = items.findIndex(matches);
+      if (index < 0) return undefined;
+    }
+    this.shown = Math.max(this.shown, items.length - Math.max(0, index - ItemsView.TAIL));
+    return index;
+  }
+
+  restorePlace(log: HTMLElement, place: ReadingPlace, index: number): void {
+    const row = this.drawn[index];
+    if (!row) return;
+    let anchor: Element | undefined = row.node;
+    if (same(row.item, place.item)) {
+      for (const child of place.childPath) anchor = anchor?.children[child];
+    } else anchor = undefined;
+    const batch = row.node.parentElement;
+    if (batch?.classList.contains("history-batch")) {
+      // Bring the batch into view first so content-visibility lays out its actual rows.
+      log.scrollTop += batch.getBoundingClientRect().top - log.getBoundingClientRect().top;
+    }
+    log.scrollTop += (anchor ?? row.node).getBoundingClientRect().top - log.getBoundingClientRect().top
+      - (anchor ? place.offset : place.itemOffset);
   }
 
   /** Draws the next step of earlier items, keeping what is on screen where it was; false when all are drawn. */

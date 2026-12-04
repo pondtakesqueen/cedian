@@ -18,6 +18,7 @@ export interface Desktop {
   model?: unknown;
   permission?: unknown;
   notifications?: { sound?: boolean };
+  autoArchivePr?: boolean;
   keymap?: Record<string, string>;
   roots?: Record<string, string[]>;
   /** The project tabs in the title bar, in the person's order (src/agent-pane/project-tabs.ts). */

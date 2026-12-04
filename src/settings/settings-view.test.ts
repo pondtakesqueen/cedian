@@ -36,6 +36,18 @@ describe("settings window", () => {
     expect(view.root.textContent).toContain("/h/.cedia/settings.json");
   });
 
+  it("opts in to PR auto-archive through desktop settings", () => {
+    const f = fake();
+    const view = new SettingsView(document, f.wire, { isGitRepo: async () => true });
+    view.show("agent");
+    const row = [...view.root.querySelectorAll("label")].find((label) => label.textContent?.includes("Auto-archive after PR merge or close"));
+    const toggle = row?.querySelector<HTMLInputElement>("input[type=checkbox]");
+    expect(toggle?.checked).toBe(false);
+    toggle!.checked = true;
+    toggle!.dispatchEvent(new Event("change"));
+    expect(f.sent.at(-1)).toEqual({ op: "set_desktop", key: "autoArchivePr", value: true });
+  });
+
   it("shows System for a theme that is not set, as the window follows the Mac then", () => {
     const f = fake();
     const view = new SettingsView(document, f.wire, { isGitRepo: async () => true });

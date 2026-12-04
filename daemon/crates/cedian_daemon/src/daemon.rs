@@ -80,6 +80,7 @@ pub struct Daemon {
     drafts: ComposerDrafts,
     /// Each thread's line comments and code review, under `<state dir>/notes`.
     notes: ThreadStore<cedian_wire::Notes>,
+    previews: ThreadStore<Option<cedian_wire::PreviewEvidence>>,
     /// The threads directories windows show, as last listed.
     prints: Fingerprints,
     seen: Seen,
@@ -92,6 +93,7 @@ pub struct Daemon {
     pub(crate) native: crate::native_browser::NativePages,
     /// The pull requests followed, by thread (`pr_watch`).
     prs: HashMap<String, crate::pr_watch::Watch>,
+    pr_archives: HashMap<(PathBuf, String), prs::PendingArchive>,
     gh: crate::pr_watch::Gh,
     /// The login `gh` acts as, once asked.
     gh_login: Option<String>,
@@ -161,12 +163,14 @@ impl Daemon {
             decisions: ThreadStore::new(state_dir, "review"),
             drafts: ComposerDrafts::new(state_dir),
             notes: ThreadStore::new(state_dir, "notes"),
+            previews: ThreadStore::new(state_dir, "preview-evidence"),
             prints: Fingerprints::default(),
             seen: Seen::new(state_dir),
             started: HashSet::new(),
             schedules: background::Schedules::default(),
             native: Default::default(),
             prs: HashMap::new(),
+            pr_archives: HashMap::new(),
             gh,
             gh_login: None,
             pr_unwatched: crate::pr_watch::Unwatched::new(state_dir),
@@ -604,6 +608,39 @@ impl Daemon {
 
     pub fn handle(shared: &Shared, client: ClientId, request: Request) {
         match request {
+            Request::RecordPreview { thread, preview } => {
+                let mut daemon = lock(shared);
+                if !daemon
+                    .clients
+                    .get(&client)
+                    .is_some_and(|c| c.open.contains(&thread))
+                {
+                    daemon.thread_error(
+                        client,
+                        &thread,
+                        "Open the thread before recording a preview".into(),
+                    );
+                } else if preview
+                    .as_ref()
+                    .is_some_and(|p| !crate::preview_evidence::valid(p))
+                {
+                    daemon.thread_error(client, &thread, "Could not record the preview. Open a localhost page and try a smaller viewport".into());
+                } else if let Err(error) = daemon.previews.save(&thread, &preview) {
+                    daemon.thread_error(
+                        client,
+                        &thread,
+                        format!("Could not save preview evidence: {error:#}"),
+                    );
+                } else {
+                    daemon.tell_readers(
+                        &thread,
+                        &Notice::PreviewEvidence {
+                            thread: thread.clone(),
+                            preview,
+                        },
+                    );
+                }
+            }
             Request::LoadDraft { cwd, slot } => {
                 let mut daemon = lock(shared);
                 match daemon.drafts.load(&cwd, &slot) {
@@ -1115,8 +1152,8 @@ impl Daemon {
                 let shared = shared.clone();
                 std::thread::spawn(move || {
                     let view = crate::pr_view::read(&gh, &dir).map_err(|e| format!("{e:#}"));
-                    if let Ok(Some(v)) = &view {
-                        Self::saw_pr(&shared, &cwd, &thread, v.state, false);
+                    if matches!(&view, Ok(Some(v)) if v.state == cedian_wire::PrViewState::Open) {
+                        Self::start_pr_watch(&shared, &cwd, &thread);
                     }
                     let notice = Notice::PrView {
                         thread,
@@ -1137,13 +1174,31 @@ impl Daemon {
                 };
                 let shared = shared.clone();
                 std::thread::spawn(move || {
-                    if let Err(error) = crate::pr_view::act(&gh, &dir, &action) {
+                    let acted = crate::pr_view::act(&gh, &dir, &action);
+                    if let Err(error) = &acted {
                         lock(&shared).thread_error(client, &thread, format!("{error:#}"));
                     }
                     let view = crate::pr_view::read(&gh, &dir).map_err(|e| format!("{e:#}"));
-                    if let Ok(Some(v)) = &view {
-                        let merging = matches!(action, PrAction::Merge { .. });
-                        Self::saw_pr(&shared, &cwd, &thread, v.state, merging);
+                    let confirmed_merge = acted.is_ok()
+                        && matches!(action, PrAction::Merge { .. })
+                        && matches!(&view, Ok(Some(v)) if v.state == cedian_wire::PrViewState::Merged);
+                    if confirmed_merge {
+                        Self::queue_pr_archive(&shared, &cwd, &thread);
+                        let mut daemon = lock(&shared);
+                        for reader in daemon
+                            .readers(&thread)
+                            .into_iter()
+                            .filter(|reader| *reader != client)
+                        {
+                            daemon.send(
+                                reader,
+                                Notice::PrView {
+                                    thread: thread.clone(),
+                                    view: view.clone(),
+                                    acted: false,
+                                },
+                            );
+                        }
                     }
                     // gh can exit 0 having asked no one (a login that is not a collaborator).
                     if let Ok(Some(v)) = &view
@@ -1333,9 +1388,24 @@ impl Daemon {
                         Request::PrCheck { cwd, thread } => cedia
                             .pr_check(&cwd)
                             .map(|plan| Notice::PrPlan { thread, plan }),
-                        Request::Pr { cwd, thread } => cedia
-                            .pr(&cwd)
-                            .map(|result| Notice::PrOpened { thread, result }),
+                        Request::Pr { cwd, thread } => cedia.pr(&cwd).map(|result| {
+                            if matches!(&result, cedian_protocol::PrOpened::Variant0 { .. }) {
+                                let project = {
+                                    let daemon = lock(&shared);
+                                    daemon.clients.get(&client).and_then(|window| {
+                                        window.watching.iter().find_map(|(project, slug)| {
+                                            daemon
+                                                .summary(slug, &thread)
+                                                .ok()
+                                                .map(|_| project.clone())
+                                        })
+                                    })
+                                }
+                                .unwrap_or_else(|| cedian_index::project_root(&cwd));
+                                Self::start_pr_watch(&shared, &project, &thread);
+                            }
+                            Notice::PrOpened { thread, result }
+                        }),
                         _ => return,
                     };
                     match notice {
@@ -1887,6 +1957,15 @@ impl Daemon {
                 Notice::Notes {
                     thread: thread.to_owned(),
                     notes,
+                },
+            );
+        }
+        if let Some(preview) = self.previews.load(thread) {
+            self.send(
+                client,
+                Notice::PreviewEvidence {
+                    thread: thread.to_owned(),
+                    preview: Some(preview),
                 },
             );
         }

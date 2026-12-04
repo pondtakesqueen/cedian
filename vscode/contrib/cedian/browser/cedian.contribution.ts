@@ -35,6 +35,7 @@ import { CedianAgentEditor, CedianAgentInput, CedianAgentInputSerializer } from 
 import { openBrowser } from './browserEditor.js';
 import { AgentPaneView, AGENT_PANE_CONTAINER_ID, AGENT_PANE_VIEW_ID } from './agentPaneView.js';
 import { CedianBlockLayer } from './blockLayer.js';
+import type { FloatReadingPlace } from './agent-pane/pane.js';
 import { CedianWindowPlaces } from './windowPlaces.js';
 import { CedianBlockMove } from './blockMove.js';
 import { MOTION_PROPERTIES } from './blocks/motion.js';
@@ -263,10 +264,10 @@ registerAction2(class extends Action2 {
 			f1: true,
 		});
 	}
-	run(accessor: ServicesAccessor, thread?: unknown): Promise<void> {
+	run(accessor: ServicesAccessor, thread?: unknown, reading?: FloatReadingPlace): Promise<void> {
 		// From the palette: the side pane's thread floats, and the pane goes on to a new one.
 		if (typeof thread === 'string' || thread === null) {
-			CedianBlockLayer.current?.floatThread(thread ?? undefined);
+			CedianBlockLayer.current?.floatThread(thread ?? undefined, reading);
 			return Promise.resolve();
 		}
 		return withPane(accessor, p => p.float());

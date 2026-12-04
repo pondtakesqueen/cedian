@@ -18,13 +18,14 @@ import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { IWorkspaceFolder } from '../../../../platform/workspace/common/workspace.js';
 import { ISearchService } from '../../../services/search/common/search.js';
 import { QueryBuilder } from '../../../services/search/common/queryBuilder.js';
-import { AUX_WINDOW_GROUP, PreferredGroup } from '../../../services/editor/common/editorService.js';
+import { AUX_WINDOW_GROUP, IEditorService, PreferredGroup } from '../../../services/editor/common/editorService.js';
 import { ISCMService, ISCMViewService } from '../../scm/common/scm.js';
 import type { PaneHost } from './agent-pane/pane.js';
 import { ICedianReviewService } from './review.js';
 import { showRepository } from './sourceControl.js';
 import { IViewsService } from '../../../services/views/common/viewsService.js';
 import { PR_CONTAINER } from './blocks/places.js';
+import { openBrowser } from './browserEditor.js';
 
 /** Videos cedia takes on `--image` and shows as frames. */
 const VIDEO_EXTENSIONS = ['mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi'];
@@ -36,7 +37,7 @@ export interface PanePlace {
 	/** Opens a thread in a pane of its own window; none for a pane already popped out. */
 	popOut?: (thread: string | undefined) => void;
 	/** Floats a thread over the window in the block layer; none for a pane already floating. */
-	float?: (thread: string | undefined) => void;
+	float?: PaneHost['float'];
 }
 
 /** What an agent pane needs from the workbench around it, for the project folder `folder`. */
@@ -50,6 +51,7 @@ export function createPaneHost(accessor: ServicesAccessor, folder: IWorkspaceFol
 	const notifications = accessor.get(INotificationService);
 	const openerService = accessor.get(IOpenerService);
 	const commands = accessor.get(ICommandService);
+	const editors = accessor.get(IEditorService);
 	const scm = accessor.get(ISCMService);
 	const scmView = accessor.get(ISCMViewService);
 	const dialogs = accessor.get(IDialogService);
@@ -90,6 +92,9 @@ export function createPaneHost(accessor: ServicesAccessor, folder: IWorkspaceFol
 		float: place.float,
 		sideChat: (from, text) => { commands.executeCommand('cedian.sideChat', from, text); },
 		openUrl: url => { openerService.open(URI.parse(url)); },
+		openPreview: url => {
+			void openBrowser(editors, commands, url).catch(e => notifications.warn(`Couldn't open the preview: ${e instanceof Error ? e.message : e}`));
+		},
 		openPrPanel: () => { views.openViewContainer(PR_CONTAINER, true).catch(() => { }); },
 		showProject: root => { commands.executeCommand('cedian.showProject', root).catch(() => { }); },
 		// The git pane follows the open thread; a folder git can't open just leaves it where it was.

@@ -367,6 +367,9 @@ export class SettingsView {
   /** How cedia's runs work: what it knows about the owner, sub-threads, handoff and the extra tools. */
   private agent(p: HTMLElement): void {
     const d = this.doc;
+    this.row(p, "Auto-archive after PR merge or close",
+      this.check(this.desktop.autoArchivePr === true, (value) => this.set("autoArchivePr", value)),
+      "Keeps threads with uncommitted worktree changes open");
     const s = this.cediaReady(p);
     if (!s) return;
     const set = (key: string, v: string) => this.wire.request(changeOf(key, v));

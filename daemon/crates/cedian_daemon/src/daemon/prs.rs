@@ -3,11 +3,11 @@
 
 use std::{
     path::{Path, PathBuf},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use cedian_index::project_key;
-use cedian_wire::{Helpers, PrState, PrViewState};
+use cedian_wire::{Helpers, PrState};
 
 use super::{Daemon, Shared, lock};
 use crate::{
@@ -24,6 +24,15 @@ fn fix_helpers() -> Helpers {
         review: Some("none".into()),
         ..Helpers::default()
     }
+}
+
+const ARCHIVE_RETRY: Duration = Duration::from_secs(5);
+const ARCHIVE_ATTEMPTS: u8 = 3;
+
+pub(super) struct PendingArchive {
+    // None while the worker owns this attempt.
+    next: Option<Instant>,
+    attempts: u8,
 }
 
 impl Daemon {
@@ -79,6 +88,13 @@ impl Daemon {
             .or_insert_with(|| Watch::new(project.to_path_buf(), cwd, branch, since));
     }
 
+    /// Starts watching a newly opened PR without treating this as the end of a fix run.
+    pub fn start_pr_watch(shared: &Shared, project: &Path, thread: &str) {
+        if !lock(shared).prs.contains_key(thread) {
+            Self::follow_pr(shared, project, thread);
+        }
+    }
+
     /// Stop watching and Watch PR: the person's choice for one thread, which outlasts a restart. Watching
     /// again looks at once; stopping drops the watch and its chip, and a run it asked for
     /// that is still going is no longer pushed for.
@@ -101,6 +117,7 @@ impl Daemon {
 
     /// Looks at each followed PR that is due, each on a thread of its own.
     pub fn check_prs(shared: &Shared) {
+        Self::check_pr_archives(shared);
         let due: Vec<(String, PathBuf, String)> = {
             let mut daemon = lock(shared);
             if daemon.prs.is_empty() || !daemon.pr_watch_on() {
@@ -167,7 +184,7 @@ impl Daemon {
                 None => String::new(),
             }
         };
-        let (action, project, merged) = {
+        let (action, project, closed) = {
             let mut daemon = lock(shared);
             let Some(watch) = daemon.prs.get_mut(thread) else {
                 return;
@@ -179,7 +196,13 @@ impl Daemon {
                 .as_ref()
                 .and_then(|pr| pr_watch::next(pr, &lines, &me, &mut watch.seen));
             let project = watch.project.clone();
-            let merged = watch.chip().is_some_and(|c| c.state == PrState::Merged);
+            let closed = before.as_ref().is_some_and(|previous| {
+                previous.state == PrState::Open
+                    && watch.chip().is_some_and(|current| {
+                        current.number == previous.number
+                            && matches!(current.state, PrState::Merged | PrState::Closed)
+                    })
+            });
             let changed = before != watch.chip() || action.is_some();
             // A thread with no PR is not followed; a merged or closed one keeps its chip.
             if pr.is_none() {
@@ -188,15 +211,10 @@ impl Daemon {
             if changed {
                 daemon.refresh(&project_key(&project));
             }
-            (
-                action,
-                project,
-                merged && before.is_none_or(|c| c.state != PrState::Merged),
-            )
+            (action, project, closed)
         };
-        if merged {
-            // A merged PR is nothing owed.
-            Self::archive_merged(shared, &project, thread);
+        if closed {
+            Self::queue_pr_archive(shared, &project, thread);
         }
         let (Some(action), Some(pr)) = (action, pr) else {
             return;
@@ -277,47 +295,116 @@ impl Daemon {
         log
     }
 
-    /// What a window's look at a thread's PR found (the PR block's read, or its read after an
-    /// action). An open PR the watch does not follow yet is followed from now: one opened from
-    /// the receipt, which no run ended after. A PR the person merged from the block archives the
-    /// thread at once, as the watch's next look would.
-    pub fn saw_pr(
-        shared: &Shared,
-        project: &Path,
-        thread: &str,
-        state: PrViewState,
-        merged_here: bool,
-    ) {
-        match state {
-            PrViewState::Open => {
-                let followed = lock(shared).prs.contains_key(thread);
-                if !followed {
-                    Self::follow_pr(shared, project, thread);
-                }
-            }
-            PrViewState::Merged if merged_here => Self::archive_merged(shared, project, thread),
-            PrViewState::Merged | PrViewState::Closed => {}
+    fn pr_auto_archive_on(&self) -> bool {
+        read_desktop(&settings_path(&self.home)).is_ok_and(|desktop| {
+            desktop
+                .get("autoArchivePr")
+                .and_then(serde_json::Value::as_bool)
+                == Some(true)
+        })
+    }
+
+    pub fn queue_pr_archive(shared: &Shared, project: &Path, thread: &str) {
+        let mut daemon = lock(shared);
+        if daemon.pr_auto_archive_on() {
+            daemon
+                .pr_archives
+                .entry((project.to_path_buf(), thread.to_owned()))
+                .or_insert(PendingArchive {
+                    next: Some(Instant::now()),
+                    attempts: 0,
+                });
         }
     }
 
-    fn archive_merged(shared: &Shared, project: &Path, thread: &str) {
-        let cedia = {
-            let daemon = lock(shared);
-            // Merged here, then seen merged by the watch: archived once.
-            let archived = daemon
-                .summary(&project_key(project), thread)
-                .is_ok_and(|summary| summary.archived);
-            if archived || daemon.running(thread) {
-                return;
+    fn check_pr_archives(shared: &Shared) {
+        let due = {
+            let mut daemon = lock(shared);
+            let now = Instant::now();
+            let keys: Vec<_> = daemon
+                .pr_archives
+                .iter()
+                .filter(|((_, thread), pending)| {
+                    pending.next.is_some_and(|next| next <= now) && !daemon.running(thread)
+                })
+                .map(|(key, _)| key.clone())
+                .collect();
+            for key in &keys {
+                if let Some(pending) = daemon.pr_archives.get_mut(key) {
+                    pending.next = None;
+                }
             }
-            daemon.cedia.clone()
+            keys
         };
-        match cedia.archive(project, thread, true) {
-            Ok(()) => {
-                log::info!("archived {thread}: its PR merged");
-                lock(shared).mark_seen(project, thread);
-            }
-            Err(error) => log::warn!("archiving {thread}: {error:#}"),
+        for key in due {
+            let shared = shared.clone();
+            std::thread::spawn(move || {
+                let result = Self::archive_finished_pr(&shared, &key.0, &key.1);
+                let mut daemon = lock(&shared);
+                if let Some(pending) = daemon.pr_archives.get_mut(&key) {
+                    match result {
+                        Ok(true) => {}
+                        Ok(false) => {
+                            pending.next = Some(Instant::now());
+                            return;
+                        }
+                        Err(error) => {
+                            log::warn!("archiving {} after PR completion: {error:#}", key.1);
+                            pending.attempts += 1;
+                            if pending.attempts < ARCHIVE_ATTEMPTS {
+                                pending.next = Some(Instant::now() + ARCHIVE_RETRY);
+                                return;
+                            }
+                        }
+                    }
+                }
+                daemon.pr_archives.remove(&key);
+            });
         }
+    }
+
+    /// True when the archive request is resolved, false while the thread is running.
+    fn archive_finished_pr(shared: &Shared, project: &Path, thread: &str) -> anyhow::Result<bool> {
+        let (cedia, folder) = {
+            let daemon = lock(shared);
+            if !daemon.pr_auto_archive_on() {
+                return Ok(true);
+            }
+            let slug = project_key(project);
+            let summary = daemon.summary(&slug, thread)?;
+            if summary.archived {
+                return Ok(true);
+            }
+            if daemon.running(thread) {
+                return Ok(false);
+            }
+            let folder = daemon
+                .thread_cwd(&slug, &summary)
+                .unwrap_or_else(|| project.to_path_buf());
+            (daemon.cedia.clone(), folder)
+        };
+        let files = crate::worktree::uncommitted(&folder)?;
+        if !files.is_empty() {
+            log::info!("not archiving {thread}: {} uncommitted files", files.len());
+            return Ok(true);
+        }
+        // Git runs outside the lock, so check for a new run or settings change once more.
+        {
+            let daemon = lock(shared);
+            if daemon.running(thread) {
+                return Ok(false);
+            }
+            if !daemon.pr_auto_archive_on()
+                || daemon.summary(&project_key(project), thread)?.archived
+            {
+                return Ok(true);
+            }
+        }
+        cedia
+            .archive(project, thread, true)
+            .map_err(anyhow::Error::msg)?;
+        log::info!("archived {thread}: its PR is finished");
+        lock(shared).mark_seen(project, thread);
+        Ok(true)
     }
 }

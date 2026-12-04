@@ -25,10 +25,27 @@ pub struct ComposerDraft {
     pub images: Vec<String>,
 }
 
+/// A snapshot recorded by the owner from the integrated preview.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewEvidence {
+    pub url: String,
+    pub worktree: PathBuf,
+    pub width: u32,
+    pub height: u32,
+    pub console_errors: u32,
+    /// The visible viewport as base64 JPEG.
+    pub screenshot: String,
+}
+
 /// From the window to the daemon.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
+    RecordPreview {
+        thread: String,
+        preview: Option<PreviewEvidence>,
+    },
     LoadDraft {
         cwd: PathBuf,
         slot: String,
@@ -556,6 +573,10 @@ pub enum Decision {
 #[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Notice {
+    PreviewEvidence {
+        thread: String,
+        preview: Option<PreviewEvidence>,
+    },
     ComposerDraft {
         cwd: PathBuf,
         slot: String,
