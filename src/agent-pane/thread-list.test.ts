@@ -89,4 +89,25 @@ describe("the Threads list", () => {
     search.dispatchEvent(new Event("input"));
     expect(list.root.textContent).toContain("No thread matches");
   });
+
+  test("keeps the focused thread button when its status changes and it moves to another section", () => {
+    let emit: (n: Notice) => void = () => {};
+    const list = new ThreadList(document, { request() {}, onAny: listener => ((emit = listener), () => {}) }, {
+      cwd: "/r", open() {}, newThread() {}, projectChat() {}, current: () => undefined,
+    });
+    document.body.replaceChildren(list.root);
+    const active = info({ id: "a", title: "Focused", status: "working" });
+    const other = info({ id: "b", title: "Other", status: "done" });
+    emit({ kind: "threads", cwd: "/r", threads: [active, other] });
+    const row = list.root.querySelector<HTMLButtonElement>(".g-working .thread-row")!;
+    row.focus();
+    emit({ kind: "threads", cwd: "/r", threads: [{ ...active, status: "asking" }, other] });
+    expect(list.root.querySelector(".g-needs .thread-row")).toBe(row);
+    expect(document.activeElement).toBe(row);
+    expect(row.getAttribute("aria-label")).toBe("Focused, Waiting");
+    emit({ kind: "threads", cwd: "/r", threads: [other] });
+    expect(document.activeElement).toBe(list.root.querySelector("input"));
+    list.dispose();
+  });
+
 });

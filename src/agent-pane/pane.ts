@@ -253,6 +253,7 @@ export class AgentPane {
   private readonly header: HTMLElement;
   private floatingHeader?: HTMLElement;
   private readonly log: HTMLElement;
+  private readonly jumpToLatest: HTMLButtonElement;
   private itemsView: ItemsView;
   /** The thread `itemsView` holds, so another thread starts from nothing drawn. */
   private drawnThread?: string;
@@ -319,6 +320,7 @@ export class AgentPane {
       if (act.dataset.act === "edit") this.editRun(run);
       else if (act.dataset.act === "rewind") this.askRewind(run);
     });
+    this.log.tabIndex = -1;
     this.log.setAttribute("role", "log");
     this.log.setAttribute("aria-live", "polite");
     this.queue = el(doc, "div", "queue");
@@ -341,7 +343,16 @@ export class AgentPane {
     // where the eye already is, instead of between the conversation and the cards.
     this.pinned = el(doc, "div", "pinned");
     dock.append(this.pinned, this.queue, composer);
-    this.root.append(this.header, this.log, dock);
+    this.jumpToLatest = button(doc, "", () => {
+      if (doc.activeElement === this.jumpToLatest) this.log.focus({ preventScroll: true });
+      this.log.scrollTop = this.log.scrollHeight;
+      this.updateJumpToLatest();
+    }, "jump-to-latest");
+    this.jumpToLatest.title = "Jump to latest message";
+    this.jumpToLatest.setAttribute("aria-label", this.jumpToLatest.title);
+    this.jumpToLatest.append(icon(doc, "chevron"));
+    this.jumpToLatest.hidden = true;
+    this.root.append(this.header, this.log, this.jumpToLatest, dock);
     this.unwatchLogResize = watchLogResize(this.root, this.log, dock);
     this.unwatchSize = this.watchSize();
     // A link in an answer opens outside the workbench, as the PR chip's does; it never navigates the window.
@@ -355,6 +366,7 @@ export class AgentPane {
     // A long thread opens on its latest items; scrolling near the top draws the ones before.
     this.log.addEventListener("scroll", () => {
       if (this.log.scrollTop < this.log.clientHeight && this.itemsView.hidden > 0) this.itemsView.earlier();
+      this.updateJumpToLatest();
     }, { passive: true });
     this.input.addEventListener("input", () => this.typed());
     this.input.addEventListener("blur", () => this.persistDraft());
@@ -1243,6 +1255,7 @@ export class AgentPane {
       if (!box) return;
       this.hidden = box.width === 0 && box.height === 0;
       if (!this.hidden && (this.stale || (this.floatedPlace && this.state.caught))) this.render();
+      this.updateJumpToLatest();
     });
     observer.observe(this.root);
     return () => observer.disconnect();
@@ -1253,6 +1266,7 @@ export class AgentPane {
     this.itemsView.update(this.shownItems());
     if (nearBottom) this.log.scrollTop = this.log.scrollHeight;
     this.findBar.refreshIn(this.itemsView.changed);
+    this.updateJumpToLatest(!nearBottom);
   }
 
   /**
@@ -1541,6 +1555,15 @@ export class AgentPane {
       this.placeTo = undefined;
     } else if (nearBottom || this.placeTo !== undefined) this.log.scrollTop = this.log.scrollHeight;
     this.findBar.refresh();
+    this.updateJumpToLatest();
+  }
+
+  private updateJumpToLatest(awayFromLatest?: boolean): void {
+    const log = this.log;
+    const away = awayFromLatest ?? (log.clientHeight > 0 && log.scrollHeight - log.scrollTop - log.clientHeight >= NEAR_BOTTOM);
+    const hide = this.hidden || !this.state.thread || !this.state.caught || !away;
+    if (hide && this.doc.activeElement === this.jumpToLatest) log.focus({ preventScroll: true });
+    if (this.jumpToLatest.hidden !== hide) this.jumpToLatest.hidden = hide;
   }
 
   private renderPreview(evidence: PreviewEvidence): HTMLElement {

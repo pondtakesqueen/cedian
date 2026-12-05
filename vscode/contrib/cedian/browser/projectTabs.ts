@@ -12,6 +12,7 @@ import { Disposable, MutableDisposable, toDisposable } from '../../../../base/co
 import { joinPath } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
 import { ipcRenderer } from '../../../../base/parts/sandbox/electron-browser/globals.js';
+import { localize } from '../../../../nls.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
@@ -20,8 +21,10 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { INativeHostService } from '../../../../platform/native/common/native.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
+import { IQuickInputService, IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
+import { isRecentFolder, IWorkspacesService } from '../../../../platform/workspaces/common/workspaces.js';
 import { IWorkbenchContribution } from '../../../common/contributions.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { INativeWorkbenchEnvironmentService } from '../../../services/environment/electron-browser/environmentService.js';
@@ -33,7 +36,7 @@ import { ITerminalService } from '../../terminal/browser/terminal.js';
 import { GettingStartedInput } from '../../welcomeGettingStarted/browser/gettingStartedInput.js';
 import { canPark } from '../common/park.js';
 import { CedianAgentInput } from './agentEditor.js';
-import { cacheText, nextAfterClose, projectName, projectsOf, projectTabs, tabsFromCache, withoutProject, withProject, type ProjectTab } from './agent-pane/project-tabs.js';
+import { cacheText, nextAfterClose, projectName, projectPickerOrder, projectsOf, projectTabs, tabsFromCache, withoutProject, withProject, type ProjectTab } from './agent-pane/project-tabs.js';
 import { snapshotNode, SPLASH_KEY, splashText } from './agent-pane/splash.js';
 import { CURTAIN, LIFTING } from './blocks/curtain.js';
 import { ICedianDaemonService } from './daemonService.js';
@@ -120,6 +123,8 @@ export class CedianProjectTabs extends Disposable implements IWorkbenchContribut
 		@INativeWorkbenchEnvironmentService environment: INativeWorkbenchEnvironmentService,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@ILogService private readonly log: ILogService,
+		@IQuickInputService private readonly quickInput: IQuickInputService,
+		@IWorkspacesService private readonly workspaces: IWorkspacesService,
 	) {
 		super();
 		this._register(toDisposable(() => {
@@ -398,10 +403,39 @@ export class CedianProjectTabs extends Disposable implements IWorkbenchContribut
 		this.show();
 	}
 
+	async switchProject(): Promise<void> {
+		const history = await this.workspaces.getRecentlyOpened().catch(error => {
+			this.log.warn('Could not read recent projects', error);
+			return undefined;
+		});
+		const recent = (history?.workspaces ?? []).filter(isRecentFolder)
+			.filter(entry => !entry.remoteAuthority && entry.folderUri.scheme === 'file')
+			.map(entry => entry.folderUri.fsPath);
+		const items: (IQuickPickItem & { root?: string })[] = projectPickerOrder(this.tabs(), recent).map(tab => ({
+			label: tab.name,
+			description: tab.root,
+			detail: tab.on ? localize('cedian.currentProject', "Current project") : undefined,
+			root: tab.root,
+		}));
+		items.push({ label: localize('cedian.openProjectFolder', "Open Folder…"), alwaysShow: true });
+		const picked = await this.quickInput.pick(items, {
+			placeHolder: localize('cedian.switchProject.placeholder', "Find a project by name or path"),
+			matchOnDescription: true,
+		});
+		if (!picked) return;
+		try {
+			if (!picked.root) await this.openProject();
+			else if (picked.root !== this.current()) await this.showProject(picked.root);
+		} catch (error) {
+			this.notifications.error(error);
+		}
+	}
+
 	private addMenu(anchor: HTMLElement): void {
 		this.menus.showContextMenu({
 			getAnchor: () => anchor,
 			getActions: () => [
+				toAction({ id: 'cedian.switchProject', label: localize('cedian.switchProject', "Switch Project…"), run: () => this.switchProject() }),
 				toAction({ id: 'cedian.projectTabs.open', label: 'Open Project…', run: () => this.openProject() }),
 				toAction({ id: 'cedian.projectTabs.addRepo', label: 'Add Repo to This Project…', enabled: !!this.current() && !!this.desktop, run: () => this.addRepo() }),
 			],

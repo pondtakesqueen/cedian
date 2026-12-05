@@ -137,6 +137,7 @@ process.env.CEDIAN_DAEMON = daemon;
 mkdirSync(join(user, "User"), { recursive: true });
 writeFileSync(join(user, "User", "keybindings.json"), JSON.stringify([
   { key: "ctrl+alt+t", command: "workbench.action.terminal.new" },
+  { key: "ctrl+alt+j", command: "cedian.switchProject" },
 ]));
 const settings = {
   "files.autoSave": "off",
@@ -498,8 +499,7 @@ async function seedProject(page, project) {
   await page.keyboard.press(mod + "+p");
   const quickInput = page.locator(".quick-input-widget:visible input").first();
   await quickInput.fill(project.file, wait);
-  await page.getByText(project.file, { exact: true }).and(page.locator(".quick-input-list *")).first().waitFor(wait);
-  await quickInput.press("Enter");
+  await page.getByText(project.file, { exact: true }).and(page.locator(".quick-input-list *")).first().click(wait);
   await lines(page).locator(".view-line").first().click(wait);
   await page.keyboard.press(mod + "+a");
   await page.keyboard.insertText(project.buffer);
@@ -670,7 +670,16 @@ try {
   await assertSingleNativeWindow("initial startup");
   if (startupPicker) {
     const windowId = await electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].id);
-    await tab(launched.window, projects[0]).click(wait);
+    const first = launched.window;
+    await tab(first, projects[0]).waitFor(wait);
+    await first.keyboard.press("Control+Alt+j");
+    const picker = first.locator(".quick-input-widget:visible");
+    const search = picker.getByPlaceholder("Find a project by name or path");
+    await search.waitFor(wait);
+    await picker.getByText("Open Folder…", { exact: true }).waitFor(wait);
+    await search.fill(projects[0].root);
+    await picker.getByText(projects[0].name, { exact: true }).waitFor(wait);
+    await search.press("Enter");
     await activePage(projects[0]);
     assert.equal(await assertSingleNativeWindow("first project from the startup picker"), 1);
     assert.equal(await electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].id), windowId,

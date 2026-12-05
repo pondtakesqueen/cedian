@@ -46,6 +46,7 @@ for (const theme of ["dark", "light"]) {
   ]));
   const sockets = new Set();
   const desktop = { theme, projects: [folder], prWatch: false };
+  let listedThreads = threads;
   const server = createServer(socket => {
     sockets.add(socket);
     socket.on("close", () => sockets.delete(socket));
@@ -62,7 +63,7 @@ for (const theme of ["dark", "light"]) {
         const { op, cwd, thread, slot } = JSON.parse(rest.slice(0, eol));
         rest = rest.slice(eol + 1);
         if (op === "settings") send({ kind: "settings", desktop, path: join(home, "settings.json") });
-        if (op === "threads") send({ kind: "threads", cwd, threads: cwd === folder ? threads : [] });
+        if (op === "threads") send({ kind: "threads", cwd, threads: cwd === folder ? listedThreads : [] });
         if (op === "commands") send({ kind: "commands", cwd, commands: [] });
         if (op === "load_draft") send({ kind: "composer_draft", cwd, slot, draft: null });
         if (op === "open") {
@@ -119,6 +120,26 @@ for (const theme of ["dark", "light"]) {
         return [style.backgroundColor, style.boxShadow];
       }));
       assert.equal(new Set(colors.map(color => JSON.stringify(color))).size, 4, "the four statuses have distinct indicators");
+      const threadRow = sidebar.locator(".thread-row.on");
+      const projectTab = window.locator(".cedian-project-tab.on");
+      for (const item of [threadRow, projectTab]) {
+        await window.keyboard.press("Tab");
+        await item.focus();
+        const chrome = await item.evaluate(node => {
+          const style = getComputedStyle(node);
+          return [style.minHeight, style.borderRadius, style.outlineWidth, style.outlineStyle];
+        });
+        assert.deepEqual(chrome.slice(1), ["8px", "2px", "solid"], "thread and project controls share the visible keyboard focus ring");
+      }
+      assert.equal(await threadRow.locator(".open-thread").count(), 1);
+      const queued = sidebar.getByRole("button", { name: /Audit keyboard focus/ });
+      await queued.focus();
+      const previous = await queued.elementHandle();
+      listedThreads = threads.map(thread => thread.id === "queued" ? { ...thread, status: "done" } : thread);
+      for (const socket of sockets) socket.write(JSON.stringify({ kind: "threads", cwd: folder, threads: listedThreads }) + "\n");
+      await sidebar.locator(".st-done").getByText("Audit keyboard focus", { exact: true }).waitFor(wait);
+      assert.ok(await previous.evaluate(node => node === document.activeElement), "a status update keeps focus on the same thread button");
+      await previous.dispose();
       const receipt = pane.locator("details.receipt");
       await receipt.locator("summary").waitFor(wait);
       assert.equal(await receipt.evaluate(node => node.open), false);
@@ -129,6 +150,13 @@ for (const theme of ["dark", "light"]) {
       assert.equal(await receipt.evaluate(node => node.open), false);
       const split = actions.locator(".codicon-split-horizontal:visible").first();
       const kill = actions.locator(".codicon-trash:visible").first();
+      await window.keyboard.press("Tab");
+      await split.focus();
+      const focusRing = await split.evaluate(node => {
+        const style = getComputedStyle(node);
+        return [style.outlineWidth, style.outlineStyle];
+      });
+      assert.deepEqual(focusRing, ["2px", "solid"], "Terminal session commands use the shared focus ring");
       const groupSurface = await actions.locator(".action-item:has(> .codicon-split-horizontal)").evaluate(node => getComputedStyle(node).backgroundColor);
       assert.notEqual(groupSurface, "rgba(0, 0, 0, 0)", "the session commands form a visible group");
       await split.click(wait);

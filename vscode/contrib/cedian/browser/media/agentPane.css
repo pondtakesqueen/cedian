@@ -399,6 +399,26 @@
 .cedian-agent-pane > .head { position: relative; z-index: 2; border-bottom: 0; }
 .cedian-agent-pane > .head::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 16px; pointer-events: none; background: linear-gradient(var(--cedian-app), color-mix(in srgb, var(--cedian-app) 0%, transparent)); }
 .cedian-agent-pane > .log { padding: 14px 0 calc(var(--dock-h, 0px) + 8px); scrollbar-gutter: stable both-edges; }
+.cedian-agent-pane > .jump-to-latest:not([hidden]) {
+  position: absolute;
+  z-index: 3;
+  inset-inline-start: 50%;
+  bottom: calc(var(--dock-h, 0px) + 8px);
+  transform: translateX(-50%);
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--cedian-line-strong);
+  border-radius: 50%;
+  background: var(--cedian-raised);
+  color: var(--cedian-text);
+  cursor: pointer;
+}
+.cedian-agent-pane > .jump-to-latest:hover { background: var(--cedian-sheet); }
+.cedian-agent-pane > .jump-to-latest:focus-visible { outline: 2px solid var(--cedian-chrome-focus, var(--cedian-accent)); outline-offset: -2px; }
+[dir="rtl"] .cedian-agent-pane > .jump-to-latest { transform: translateX(50%); }
 .cedian-agent-pane > .dock::after { content: ""; position: absolute; z-index: -1; left: 0; right: 0; bottom: 0; height: 14px; background: var(--cedian-app); }
 .cedian-agent-pane > .dock { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; pointer-events: none; }
 .cedian-agent-pane > .dock > * { pointer-events: auto; }

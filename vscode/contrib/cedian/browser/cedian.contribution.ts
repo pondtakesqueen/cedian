@@ -26,7 +26,7 @@ import { IThemeService } from '../../../../platform/theme/common/themeService.js
 import { ColorScheme } from '../../../../platform/theme/common/theme.js';
 import { ViewPaneContainer } from '../../../browser/parts/views/viewPaneContainer.js';
 import { EditorPaneDescriptor, IEditorPaneRegistry } from '../../../browser/editor.js';
-import { IWorkbenchContribution, registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
+import { getWorkbenchContribution, IWorkbenchContribution, registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
 import { EditorExtensions, IEditorFactoryRegistry } from '../../../common/editor.js';
 import { IViewContainersRegistry, IViewsRegistry, ViewContainerLocation, Extensions as ViewExtensions } from '../../../common/views.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
@@ -223,6 +223,21 @@ registerWorkbenchContribution2(CedianToolStrip.ID, CedianToolStrip, WorkbenchPha
 registerWorkbenchContribution2(CedianDropTarget.ID, CedianDropTarget, WorkbenchPhase.AfterRestored);
 // The curtain and project tabs appear on a workbench's first frame.
 registerWorkbenchContribution2(CedianCurtain.ID, CedianCurtain, WorkbenchPhase.BlockRestore);
+registerAction2(class extends Action2 {
+	constructor() {
+		super({
+			id: 'cedian.switchProject',
+			title: localize2('cedian.switchProject.action', "Switch Project…"),
+			category: localize2('cedian.category', "Cedian"),
+			f1: true,
+		});
+	}
+
+	override run(): Promise<void> {
+		return getWorkbenchContribution<CedianProjectTabs>(CedianProjectTabs.ID).switchProject();
+	}
+});
+
 registerWorkbenchContribution2(CedianProjectTabs.ID, CedianProjectTabs, WorkbenchPhase.BlockRestore);
 // From the first frame too: it marks where the launch's time goes and logs one line (launchTiming.ts).
 registerWorkbenchContribution2(CedianLaunchTiming.ID, CedianLaunchTiming, WorkbenchPhase.BlockRestore);

@@ -34,6 +34,25 @@ const buttons = (root: HTMLElement, text: string) => [...root.querySelectorAll("
 const labelled = (root: HTMLElement, name: string) => [...root.querySelectorAll("button")].filter((b) => b.getAttribute("aria-label") === name);
 
 describe("agent pane", () => {
+  it("offers a keyboard-accessible way back to the latest message and resumes following", () => {
+    const { pane, emit } = setup();
+    const log = pane.root.querySelector<HTMLElement>(":scope > .log")!;
+    Object.defineProperties(log, { clientHeight: { value: 200 }, scrollHeight: { value: 800 } });
+    const jump = pane.root.querySelector<HTMLButtonElement>('button[aria-label="Jump to latest message"]')!;
+    expect(jump.hidden).toBe(true);
+    pane.openThread("t-1");
+    emit({ kind: "caught", thread: "t-1" });
+    log.scrollTop = 80;
+    log.dispatchEvent(new Event("scroll"));
+    expect(jump.hidden).toBe(false);
+    jump.focus();
+    jump.click();
+    expect(log.scrollTop).toBe(800);
+    expect(jump.hidden).toBe(true);
+    expect(document.activeElement).toBe(log);
+    pane.dispose();
+  });
+
   it("renders saved preview evidence and reopens its local page", () => {
     const opened: string[] = [];
     const { pane, emit, last } = setup({ openPreview: url => opened.push(url) });
