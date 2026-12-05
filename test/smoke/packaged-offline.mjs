@@ -86,6 +86,14 @@ try {
   const line = log.getByText(paragraph, { exact: false });
   await line.waitFor(ready);
   await pane.locator(".status.st-done").waitFor(ready);
+  const scroll = await log.evaluate(node => {
+    const { scrollbarWidth, scrollbarColor, scrollbarGutter } = getComputedStyle(node);
+    return { scrollbarWidth, scrollbarColor, scrollbarGutter, hasOverflow: node.scrollHeight > node.clientHeight };
+  });
+  assert.equal(scroll.hasOverflow, true, "the long answer exercises the transcript scrollbar");
+  assert.equal(scroll.scrollbarWidth, "thin", "the transcript uses a compact scrollbar");
+  assert.match(scroll.scrollbarColor, /rgba\(0, 0, 0, 0\)$/, "the transcript scrollbar track is transparent");
+  assert.equal(scroll.scrollbarGutter, "stable both-edges", "the transcript stays centered over the composer");
   console.log("launch and recorded agent turn passed");
 
   await window.keyboard.press("Control+Alt+b");
