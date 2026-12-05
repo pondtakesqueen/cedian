@@ -296,6 +296,13 @@ function renderItem(doc: Document, item: Item): HTMLElement {
       return box;
     }
     case "receipt": {
+      const stats = el(doc, "div", "stats m num", meta(item));
+      const verdict = verdictLine(item.verdict);
+      if (item.subtype === "success" && item.changed === null && !item.verified && !item.checks.length && !verdict) {
+        const disclosure = el(doc, "details", "receipt unv no-changes");
+        disclosure.append(el(doc, "summary", "", "No changes"), stats);
+        return disclosure;
+      }
       const card = el(doc, "div", item.verified ? "receipt" : "receipt unv");
       // The verdict gets its own line after the badge; the stats go under it, so a narrow pane
       // wraps neither (the stats once squeezed to a word a line, seen on the Mac at 419 px).
@@ -304,9 +311,7 @@ function renderItem(doc: Document, item: Item): HTMLElement {
       const why = badgeTitle(item);
       if (why) mark.title = why;
       head.append(mark);
-      const verdict = verdictLine(item.verdict);
       if (verdict) head.append(el(doc, "span", "verdict ell", verdict));
-      const stats = el(doc, "div", "stats m num", meta(item));
       card.append(head, stats);
       if (item.checks.length) {
         const checks = el(doc, "div", "checks");

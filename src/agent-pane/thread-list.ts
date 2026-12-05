@@ -49,7 +49,13 @@ function metaOf(t: ThreadInfo, project: string | undefined): string | undefined 
   const parts = [t.pr ? `#${t.pr.number}` : undefined, tree].filter((p): p is string => !!p);
   return parts.length ? parts.join(" · ") : undefined;
 }
-const NOTE: Partial<Record<ThreadInfo["status"], string>> = { asking: "asking", failed: "failed", interrupted: "stopped" };
+const STATUS: Record<ThreadInfo["status"], string> = {
+  asking: "Waiting", failed: "Failed", interrupted: "Interrupted",
+  queued: "Queued", working: "Working", stopped: "Stopped", done: "Done",
+};
+const ATTENTION: Partial<Record<ThreadInfo["status"], string>> = {
+  asking: STATUS.asking, failed: STATUS.failed, interrupted: STATUS.interrupted,
+};
 
 /** Which section a thread is in: waiting on the person, at work, or finished. */
 export function groupOf(t: ThreadInfo): ThreadGroup {
@@ -81,7 +87,8 @@ export function threadSections(threads: ThreadInfo[], query = "", now = Date.now
       group,
       label: LABEL[group],
       rows: shown.filter((t) => sectionOf(t) === group).map((t): ThreadRow => {
-        const note = NOTE[t.status] ?? todoCard(t)?.progress;
+        const progress = todoCard(t)?.progress ?? (group === "working" ? STATUS[t.status] : undefined);
+        const note = ATTENTION[t.status] ?? (t.needs_you ? "Needs you" : progress);
         const meta = metaOf(t, project);
         return { id: t.id, title: t.title || t.task, status: t.status, ...(note ? { note } : {}), ...(meta ? { meta } : {}) };
       }),
@@ -127,7 +134,6 @@ export class ThreadList {
     chat.append(icon(doc, "chat"), el(doc, "span", "", "Project chat"));
     top.append(fresh, chat, this.search);
     this.body = el(doc, "div", "sections");
-    this.body.setAttribute("role", "list");
     this.root.append(top, this.body);
     this.off = wire.onAny((n) => {
       if (n.kind === "threads" && n.cwd === host.cwd) {
@@ -171,14 +177,16 @@ export class ThreadList {
     this.body.replaceChildren(
       ...sections.map((s) => {
         const section = el(d, "section", `group g-${s.group}`);
+        section.setAttribute("role", "group");
+        section.setAttribute("aria-label", s.label);
         const head = el(d, "div", "group-head");
         head.append(el(d, "span", "label", s.label));
         if (s.group === "needs" || s.group === "working") head.append(el(d, "span", "count", String(s.rows.length)));
         section.append(head);
         for (const r of s.rows) {
           const row = button(d, "", () => this.host.open(r.id), `thread-row st-${r.status}${r.id === this.shown ? " on" : ""}`);
-          row.setAttribute("role", "listitem");
           if (r.id === this.shown) row.setAttribute("aria-current", "true");
+          row.setAttribute("aria-label", [...new Set([r.title, STATUS[r.status], r.note, r.meta])].filter(Boolean).join(", "));
           row.title = r.title;
           const line = el(d, "span", "line");
           line.append(el(d, "span", `dot st-${r.status}`), el(d, "span", "title", r.title));

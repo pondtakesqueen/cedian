@@ -857,6 +857,7 @@ The agent pane in a phone's browser, so the owner can follow threads, answer the
 - **Keyboard shortcuts**: layer Cedian on top of VS Code defaults; Cedian wins on conflict; user overrides via desktop.keymap. Shortcuts match the key pressed, not the character the input source types (`keyboard.dispatch: keyCode`), so Cmd+, Cmd+. Cmd+; work with the Thai layout on (audit 2026-12-03).
 - **Side chat (Cmd+;)**: floating agent block (PiP) using cedia fork; discarded on close.
 - **Float Thread**: the floating header holds the thread picker, status and window controls in one row. Its composer starts at one line and grows with the draft up to five lines. The floating pane opens at the same reading paragraph when a thread was scrolled up, including when its text wraps differently. A thread floated from the bottom continues following new output.
+- **Workbench status and actions**: Threads use quiet completed indicators and label waiting, failed, interrupted, queued, and working states. A successful run with no changes or checks can show a single summary with expandable run details. Terminal session actions are visually grouped apart from view tabs and panel actions, using the native toolbar and its overflow menu.
 - **View modes**: chip in agent block header (answers / +thinking / all tools); default from desktop.view_mode.
 - **Thai text**: browser native (Chromium ICU line breaking + CSS font fallback); no ICU4X/Intl.Segmenter needed.
 

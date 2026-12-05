@@ -20,14 +20,15 @@
 .cedian-thread-list .thread-row .title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cedian-thread-list .thread-row .meta { padding-left: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--cedian-text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .cedian-thread-list .thread-row .note { flex: none; color: var(--cedian-text-muted); font-size: 12px; }
-.cedian-thread-list .thread-row .note.n-asking { color: var(--cedian-accent-text); }
+.cedian-thread-list .g-needs .thread-row .note { color: var(--cedian-warn); }
 .cedian-thread-list .thread-row .note.n-failed { color: var(--cedian-failed); }
+.cedian-thread-list .g-working .thread-row .note { color: var(--cedian-working); }
 .cedian-thread-list .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--cedian-text-muted); }
 .cedian-thread-list .dot.st-working, .cedian-thread-list .dot.st-queued { background: var(--cedian-working); }
-.cedian-thread-list .dot.st-asking { background: transparent; box-shadow: inset 0 0 0 2px var(--cedian-accent); }
-.cedian-thread-list .dot.st-failed { background: var(--cedian-failed); }
-/* Done is the header's dot (agentPane.css .dot.st-done): one state, one glyph (audit 2026-12-03). */
-.cedian-thread-list .dot.st-done { background: var(--cedian-accent); }
+.cedian-thread-list .dot.st-done { background: var(--cedian-text-faint); }
 .cedian-thread-list .dot.st-stopped { background: transparent; box-shadow: inset 0 0 0 1.5px var(--cedian-text-muted); }
+.cedian-thread-list .g-needs .dot { background: var(--cedian-warn); box-shadow: none; }
+.cedian-thread-list .g-needs .dot.st-asking { background: transparent; box-shadow: inset 0 0 0 2px var(--cedian-warn); }
+.cedian-thread-list .g-needs .dot.st-failed { background: var(--cedian-failed); }
 .cedian-thread-list .empty { padding: 24px 16px; color: var(--cedian-text-muted); text-align: center; text-wrap: balance; }
 .cedian-thread-list .empty .action { white-space: nowrap; color: var(--cedian-text); }

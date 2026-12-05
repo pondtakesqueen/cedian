@@ -239,6 +239,26 @@
 	vertical-align: -3px;
 }
 
+/* Keep the view tabs and session commands visually separate. The native toolbar still decides
+   which buttons move to its overflow menu when the pane narrows. */
+.monaco-workbench .pane-composite-part:has(> .content .integrated-terminal) > .title > .title-actions {
+	padding-inline-start: 6px;
+}
+.monaco-workbench .pane-composite-part:has(> .content .integrated-terminal) > .title > .title-actions .actions-container > .action-item:is(
+	.monaco-dropdown-with-primary:has(.codicon-plus),
+	:has(> .codicon-split-horizontal, > .codicon-trash)
+) {
+	margin-inline-end: 1px;
+	border-radius: 5px;
+	background: var(--cedian-hover);
+}
+.monaco-workbench .pane-composite-part:has(> .content .integrated-terminal) > .title > .title-actions .actions-container > .action-item:is(.switch-terminal, :has(> .single-terminal-tab)) {
+	margin-inline-end: 8px;
+}
+.monaco-workbench .pane-composite-part:has(> .content .integrated-terminal) > .title > .title-actions .actions-container > .action-item:has(> .codicon-trash) {
+	margin-inline-end: 6px;
+}
+
 /* A side block hidden by its command, a copy of it where it stood while it folds into its edge
    (blockStretch.ts), over the blocks that took its room, never in the pointer's way. */
 .monaco-workbench > .cedian-block-leaving { position: fixed; z-index: 30; pointer-events: none; animation: none; }
