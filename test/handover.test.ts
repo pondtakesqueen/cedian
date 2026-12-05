@@ -1,6 +1,6 @@
 // The window's check of the daemon that answered (vscode/contrib/cedian/common/daemon.ts).
 import { describe, expect, it } from "vitest";
-import { daemonGone, dialStartsDaemon, isOtherBuild, mayTakeOver } from "../vscode/contrib/cedian/common/daemon";
+import { daemonGone, daemonRetryDelay, dialStartsDaemon, isOtherBuild, mayTakeOver } from "../vscode/contrib/cedian/common/daemon";
 
 describe("daemon handover", () => {
   const own = { exe: "/Applications/Cedian.app/Contents/MacOS/cedian-daemon", modified: 2000 };
@@ -33,5 +33,9 @@ describe("daemon handover", () => {
     expect(daemonGone({ exitCode: null, signalCode: "SIGKILL" })).toBe(true);
     expect(daemonGone({ exitCode: 0, signalCode: null })).toBe(true);
     expect([0, 1, 9, 10, 20].map(dialStartsDaemon)).toEqual([true, false, false, true, true]);
+  });
+
+  it("retries promptly while a cold daemon binds, then backs off to five seconds", () => {
+    expect([0, 1, 2, 3, 7, 20].map(daemonRetryDelay)).toEqual([40, 80, 160, 320, 5000, 5000]);
   });
 });

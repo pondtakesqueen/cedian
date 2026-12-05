@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import { CURTAIN, curtainDown, LIFTING, PRIMARY_REVEALED, lift, lower, revealPrimary } from "./curtain.js";
+import { CURTAIN, curtainDown, finishLift, LIFTING, PRIMARY_REVEALED, lift, lower, revealPrimary } from "./curtain.js";
 import { moving } from "./motion.js";
 
 describe("curtain", () => {
@@ -44,5 +44,24 @@ describe("curtain", () => {
     lower(wb);
     expect(lift(wb, false)).toBe(true);
     expect(wb.classList.contains(LIFTING)).toBe(false);
+  });
+
+  it("finishes a fade during a handoff without lifting a still-covered workbench", () => {
+    const wb = document.createElement("div");
+    const timers: (() => void)[] = [];
+    lower(wb);
+    revealPrimary(wb);
+    finishLift(wb);
+    expect(curtainDown(wb)).toBe(true);
+    expect(wb.classList.contains(PRIMARY_REVEALED)).toBe(true);
+    lift(wb, true, run => timers.push(run));
+    expect(wb.classList.contains(LIFTING)).toBe(true);
+    finishLift(wb);
+    expect(wb.classList.contains(LIFTING)).toBe(false);
+    expect(wb.classList.contains(PRIMARY_REVEALED)).toBe(false);
+    lower(wb);
+    revealPrimary(wb);
+    timers.forEach(run => run());
+    expect(wb.classList.contains(PRIMARY_REVEALED)).toBe(true);
   });
 });

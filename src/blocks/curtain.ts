@@ -27,13 +27,18 @@ export function revealPrimary(workbench: HTMLElement): boolean {
   return true;
 }
 
+/** Completes an in-progress fade. A covered workbench still waits for its layout. */
+export function finishLift(workbench: HTMLElement): void {
+  if (workbench.classList.contains(LIFTING)) workbench.classList.remove(LIFTING, PRIMARY_REVEALED);
+}
+
 /** Lifts it, fading the window in when it moves; true when it was down. */
 export function lift(workbench: HTMLElement, fade: boolean, later: (run: () => void, ms: number) => unknown = setTimeout): boolean {
   if (!curtainDown(workbench)) return false;
   workbench.classList.remove(CURTAIN);
   if (fade) {
     workbench.classList.add(LIFTING);
-    later(() => workbench.classList.remove(LIFTING, PRIMARY_REVEALED), LIFT_MS + 40);
+    later(() => finishLift(workbench), LIFT_MS + 40);
   } else {
     workbench.classList.remove(PRIMARY_REVEALED);
   }

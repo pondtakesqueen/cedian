@@ -15,7 +15,7 @@ import { IWorkbenchLayoutService, Parts } from '../../../services/layout/browser
 import { ILifecycleService, LifecyclePhase } from '../../../services/lifecycle/common/lifecycle.js';
 import { BrowserEditorInput } from '../../browserView/common/browserEditorInput.js';
 import { CedianBlockLayer } from './blockLayer.js';
-import { CURTAIN_MAX_MS, curtainDown, lift, lower, revealPrimary } from './blocks/curtain.js';
+import { CURTAIN_MAX_MS, curtainDown, finishLift, lift, lower, revealPrimary } from './blocks/curtain.js';
 import { CedianWindowPlaces } from './windowPlaces.js';
 
 /**
@@ -29,9 +29,10 @@ import { CedianWindowPlaces } from './windowPlaces.js';
  */
 export class CedianCurtain extends Disposable implements IWorkbenchContribution {
 	static readonly ID = 'workbench.contrib.cedian.curtain';
+	private projectHandoff = false;
 
 	constructor(
-		@IWorkbenchLayoutService layout: IWorkbenchLayoutService,
+		@IWorkbenchLayoutService private readonly layout: IWorkbenchLayoutService,
 		@IEditorGroupsService groups: IEditorGroupsService,
 		@IHostService host: IHostService,
 		@ILifecycleService lifecycle: ILifecycleService,
@@ -91,7 +92,7 @@ export class CedianCurtain extends Disposable implements IWorkbenchContribution 
 			frame = mainWindow.requestAnimationFrame(() => {
 				frame = mainWindow.requestAnimationFrame(() => {
 					clearTimeout(timer);
-					lift(workbench, fade && workbench.classList.contains('monaco-enable-motion'));
+					lift(workbench, fade && !this.projectHandoff && workbench.classList.contains('monaco-enable-motion'));
 				});
 			});
 		};
@@ -114,5 +115,11 @@ export class CedianCurtain extends Disposable implements IWorkbenchContribution 
 				reveal(true);
 			}
 		}).catch(error => log.warn('Cedian could not restore the startup editors', error));
+	}
+
+	/** A selected project can take input as soon as its layout is ready. */
+	finishOnHandoff(): void {
+		this.projectHandoff = true;
+		finishLift(this.layout.mainContainer);
 	}
 }

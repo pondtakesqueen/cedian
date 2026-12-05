@@ -49,6 +49,11 @@ export function dialStartsDaemon(failures: number): boolean {
 	return failures % 10 === 0;
 }
 
+/** Delay after a failed dial. Check quickly during startup, then yield to a long-running outage. */
+export function daemonRetryDelay(failures: number): number {
+	return Math.min(5000, 40 * 2 ** Math.min(failures, 7));
+}
+
 /** Whether the daemon this app started is gone (or none was started), so another may start. */
 export function daemonGone(child: { exitCode: number | null; signalCode: string | null } | undefined): boolean {
 	return !child || child.exitCode !== null || child.signalCode !== null;

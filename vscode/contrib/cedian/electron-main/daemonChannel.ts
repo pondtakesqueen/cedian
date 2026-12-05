@@ -9,19 +9,19 @@ import { connect, Socket } from 'net';
 import { homedir } from 'os';
 import { dirname, join } from 'path';
 import { Emitter, Event } from '../../../../base/common/event.js';
-import { Disposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { IPCServer, IServerChannel } from '../../../../base/parts/ipc/common/ipc.js';
 import { setAppIcon } from './appIcon.js';
 import { ComputerDriver } from './computerDriver.js';
-import { DaemonBuild, DaemonConnectionState, daemonGone, dialStartsDaemon, mayTakeOver } from '../common/daemon.js';
+import { DaemonBuild, DaemonConnectionState, daemonGone, daemonRetryDelay, dialStartsDaemon, mayTakeOver } from '../common/daemon.js';
 import { LineSplitter } from '../common/lines.js';
 
 /**
  * Carries a window's lines to the daemon's socket and back (spec §6.2): the sandboxed renderer
  * cannot open a socket, so the main process holds one connection per window and relays each
- * line unchanged. It understands none of them; the daemon owns all state. When nothing answers
- * on the socket it starts the daemon once (spec §6.4: the window starts the daemon if none
- * answers), then keeps trying with backoff for as long as the window is open. The one line it
+ * line unchanged. It understands none of them; the daemon owns all state. The main process
+ * checks the socket before a renderer is ready and starts the daemon if none is listening.
+ * Windows keep trying with backoff for as long as they are open. The one line it
  * reads is the daemon's welcome, to hand over from a daemon of another build (see `handOver`).
  */
 export class CedianDaemonChannel<TContext> extends Disposable implements IServerChannel<TContext> {
@@ -39,6 +39,14 @@ export class CedianDaemonChannel<TContext> extends Disposable implements IServer
 			this.connections.get(c.ctx)?.dispose();
 			this.connections.delete(c.ctx);
 		}));
+		const probe = connect(socketPath());
+		this._register(toDisposable(() => probe.destroy()));
+		probe.once('connect', () => probe.destroy());
+		probe.once('error', (error: NodeJS.ErrnoException) => {
+			if (!this._store.isDisposed && (error.code === 'ENOENT' || error.code === 'ECONNREFUSED')) {
+				this.startDaemon();
+			}
+		});
 	}
 
 	listen<T>(ctx: TContext, event: string): Event<T> {
@@ -196,15 +204,13 @@ class WindowConnection {
 			this.socket = undefined;
 			this.lines = new LineSplitter();
 			this.setState('disconnected');
-			// The first failed dial starts the daemon; every tenth (about 45 s apart once the wait
-			// reaches 5 s) starts it again if the one started has exited. A daemon that finds
+			// The first failed dial starts the daemon if the main process hasn't already done so.
+			// Every tenth starts it again if the one started has exited. A daemon that finds
 			// another serving the socket exits at once, so this never runs two.
 			if (dialStartsDaemon(this.failures)) {
 				this.startDaemon();
 			}
-			this.failures++;
-			// 0.2 s, 0.4 s, … up to 5 s: a daemon that was just started takes a moment to bind.
-			const wait = Math.min(5000, 200 * 2 ** Math.min(this.failures - 1, 5));
+			const wait = daemonRetryDelay(this.failures++);
 			this.retry = setTimeout(() => this.dial(), wait);
 		});
 	}
