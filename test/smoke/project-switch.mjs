@@ -13,8 +13,9 @@ import { launch, treeRssMb } from "./app.mjs";
 
 const [app, output, mode] = process.argv.slice(2);
 const baseline = mode === "--baseline";
+const startupPicker = mode === "--startup-picker";
 if (!app) {
-  console.error("usage: node test/smoke/project-switch.mjs <Cedian.app> [results.json] [--baseline]");
+  console.error("usage: node test/smoke/project-switch.mjs <Cedian.app> [results.json] [--baseline|--startup-picker]");
   process.exit(2);
 }
 
@@ -662,11 +663,20 @@ try {
     fixture.once("error", reject);
     fixture.listen(join(scratch, "daemon.sock"), resolve);
   });
-  const launched = await launch(app, settings, { user, folder: projects[0].root });
+  const launched = await launch(app, settings, startupPicker ? { user, restore: true } : { user, folder: projects[0].root });
   electronApp = launched.electronApp;
   processHandle = electronApp.process();
   windowWatch = watchFrames(processHandle.pid);
   await assertSingleNativeWindow("initial startup");
+  if (startupPicker) {
+    const windowId = await electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].id);
+    await tab(launched.window, projects[0]).click(wait);
+    await activePage(projects[0]);
+    assert.equal(await assertSingleNativeWindow("first project from the startup picker"), 1);
+    assert.equal(await electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].id), windowId,
+      "picking the first project keeps the original native window");
+    if (!launched.window.isClosed()) await launched.window.waitForEvent("close", wait);
+  }
   let active = await activePage(projects[0]);
   assert.equal(onScreenWindows(), 1, "projects must share one physical on-screen window");
   await seedProject(active, projects[0]);

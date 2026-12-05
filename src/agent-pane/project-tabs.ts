@@ -69,8 +69,8 @@ export function withoutProject(projects: readonly string[], root: string): strin
  * The tabs: the person's projects in their order, with this window's project among them (first,
  * while it is not listed yet). A project whose threads the daemon has not sent yet counts none.
  */
-export function projectTabs(current: string, projects: readonly string[], threads: ReadonlyMap<string, readonly ThreadInfo[]>): ProjectTab[] {
-  const roots = projects.includes(current) ? projects : [current, ...projects];
+export function projectTabs(current: string | undefined, projects: readonly string[], threads: ReadonlyMap<string, readonly ThreadInfo[]>): ProjectTab[] {
+  const roots = current && !projects.includes(current) ? [current, ...projects] : projects;
   return roots.map((root) => ({ root, name: projectName(root), on: root === current, ...counts(threads.get(root) ?? []) }));
 }
 
@@ -87,7 +87,7 @@ export function nextAfterClose(tabs: readonly ProjectTab[], root: string): strin
  * answers. This window's own is marked; one it doesn't list goes first. Undefined when the text is
  * not such a list.
  */
-export function tabsFromCache(text: string | undefined, current: string): ProjectTab[] | undefined {
+export function tabsFromCache(text: string | undefined, current: string | undefined): ProjectTab[] | undefined {
   if (!text) return undefined;
   let parsed: unknown;
   try {
@@ -106,7 +106,7 @@ export function tabsFromCache(text: string | undefined, current: string): Projec
     const { needs, working } = item as { needs?: unknown; working?: unknown };
     tabs.push({ root, name: projectName(root), on: root === current, needs: count(needs), working: count(working) });
   }
-  if (!seen.has(current)) tabs.unshift({ root: current, name: projectName(current), on: true, needs: 0, working: 0 });
+  if (current && !seen.has(current)) tabs.unshift({ root: current, name: projectName(current), on: true, needs: 0, working: 0 });
   return tabs;
 }
 

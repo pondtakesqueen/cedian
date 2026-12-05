@@ -3,25 +3,39 @@
  *  Cedian's workbench contribution. Not part of VS Code; script/vscode/prepare copies it in.
  *--------------------------------------------------------------------------------------------*/
 
-import { $, append, clearNode } from '../../../../base/browser/dom.js';
+import { $, append, clearNode, runWhenWindowIdle } from '../../../../base/browser/dom.js';
 import { mainWindow } from '../../../../base/browser/window.js';
 import { toAction } from '../../../../base/common/actions.js';
 import { Event } from '../../../../base/common/event.js';
-import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { isMacintosh } from '../../../../base/common/platform.js';
+import { Disposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { joinPath } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
+import { ipcRenderer } from '../../../../base/parts/sandbox/electron-browser/globals.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
+import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { ILogService } from '../../../../platform/log/common/log.js';
+import { INativeHostService } from '../../../../platform/native/common/native.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { IWorkbenchContribution } from '../../../common/contributions.js';
+import { IEditorService } from '../../../services/editor/common/editorService.js';
+import { INativeWorkbenchEnvironmentService } from '../../../services/environment/electron-browser/environmentService.js';
 import { IHostService } from '../../../services/host/browser/host.js';
 import { IWorkbenchLayoutService, Parts } from '../../../services/layout/browser/layoutService.js';
+import { IWorkingCopyService } from '../../../services/workingCopy/common/workingCopyService.js';
+import { IDebugService, State } from '../../debug/common/debug.js';
+import { ITerminalService } from '../../terminal/browser/terminal.js';
+import { GettingStartedInput } from '../../welcomeGettingStarted/browser/gettingStartedInput.js';
+import { canPark } from '../common/park.js';
+import { CedianAgentInput } from './agentEditor.js';
 import { cacheText, nextAfterClose, projectName, projectsOf, projectTabs, tabsFromCache, withoutProject, withProject, type ProjectTab } from './agent-pane/project-tabs.js';
 import { snapshotNode, SPLASH_KEY, splashText } from './agent-pane/splash.js';
+import { CURTAIN, LIFTING } from './blocks/curtain.js';
 import { ICedianDaemonService } from './daemonService.js';
 import { CedianPanes } from './panes.js';
 import type { ThreadInfo } from './protocol/wire.js';
@@ -85,13 +99,16 @@ export class CedianProjectTabs extends Disposable implements IWorkbenchContribut
 	private list?: HTMLElement;
 	private readonly watched = new Set<string>();
 	private prewarmTimer?: ReturnType<typeof setTimeout>;
+	private readonly pickerWarmup = this._register(new MutableDisposable());
+	private pickerWarmupUsed = false;
+	private readonly startupPicker: boolean;
 	private readonly wire: ReturnType<typeof CedianPanes.wire>;
 	/** What the last window drew, until the daemon has said what this one draws. */
 	private readonly cached: ProjectTab[] | undefined;
 
 	constructor(
 		@IWorkspaceContextService private readonly workspace: IWorkspaceContextService,
-		@IHostService host: IHostService,
+		@IHostService private readonly host: IHostService,
 		@IWorkbenchLayoutService private readonly layout: IWorkbenchLayoutService,
 		@IFileDialogService private readonly dialogs: IFileDialogService,
 		@IFileService private readonly files: IFileService,
@@ -100,6 +117,9 @@ export class CedianProjectTabs extends Disposable implements IWorkbenchContribut
 		@ICedianDaemonService private readonly daemon: ICedianDaemonService,
 		@IStorageService private readonly storage: IStorageService,
 		@ICommandService private readonly commands: ICommandService,
+		@INativeWorkbenchEnvironmentService environment: INativeWorkbenchEnvironmentService,
+		@IInstantiationService private readonly instantiation: IInstantiationService,
+		@ILogService private readonly log: ILogService,
 	) {
 		super();
 		this._register(toDisposable(() => {
@@ -109,7 +129,17 @@ export class CedianProjectTabs extends Disposable implements IWorkbenchContribut
 			clearTimeout(this.prewarmTimer);
 		}));
 		const current = this.current();
-		this.cached = current ? tabsFromCache(storage.get(CACHE_KEY, StorageScope.APPLICATION), current) : undefined;
+		this.startupPicker = isMacintosh && Boolean(environment.window.isInitialStartup) && !environment.remoteAuthority && !current;
+		this.cached = tabsFromCache(storage.get(CACHE_KEY, StorageScope.APPLICATION), current);
+		if (this.startupPicker) {
+			const curtain = new MutationObserver(() => this.queuePickerWarmup());
+			curtain.observe(this.layout.mainContainer, { attributeFilter: ['class'] });
+			this._register(toDisposable(() => curtain.disconnect()));
+			this._register(host.onDidChangeFocus(() => this.queuePickerWarmup()));
+			const detached = () => this.releaseStartupPicker();
+			ipcRenderer.on('vscode:cedianStartupPickerDetached', detached);
+			this._register(toDisposable(() => ipcRenderer.removeListener('vscode:cedianStartupPickerDetached', detached)));
+		}
 		const wire = this.wire = CedianPanes.wire(daemon.client);
 		this._register({ dispose: () => wire.dispose() });
 		this._register({
@@ -130,6 +160,7 @@ export class CedianProjectTabs extends Disposable implements IWorkbenchContribut
 				this.writeProjects(joined);
 			}
 			this.show();
+			this.queuePickerWarmup();
 		})));
 		daemon.client.request({ op: 'settings' });
 		// A working project's dot pulses only while the window has the focus: no work for a window
@@ -212,9 +243,6 @@ export class CedianProjectTabs extends Disposable implements IWorkbenchContribut
 
 	private tabs(): ProjectTab[] {
 		const current = this.current();
-		if (!current) {
-			return [];
-		}
 		if (!this.desktop) {
 			return this.cached ?? projectTabs(current, [], this.threads);
 		}
@@ -233,9 +261,47 @@ export class CedianProjectTabs extends Disposable implements IWorkbenchContribut
 	}
 
 	private async showProject(root: string, clickedAt = Date.now()): Promise<void> {
+		this.pickerWarmupUsed = true;
+		this.pickerWarmup.clear();
 		const list = this.list;
 		const scrollLeft = list && list.scrollWidth > list.clientWidth ? list.scrollLeft : undefined;
 		await this.commands.executeCommand('cedian.showProject', root, clickedAt, scrollLeft);
+	}
+
+	/** The startup picker can prepare one likely destination while it is visible and idle. */
+	private queuePickerWarmup(): void {
+		if (!this.startupPicker || this.pickerWarmupUsed || this.pickerWarmup.value || this.current() || !this.host.hasFocus || !this.desktop) {
+			return;
+		}
+		const classes = this.layout.mainContainer.classList;
+		if (classes.contains(CURTAIN) || classes.contains(LIFTING) || !this.projects().length) {
+			return;
+		}
+		this.pickerWarmup.value = runWhenWindowIdle(mainWindow, () => {
+			this.pickerWarmup.clear();
+			const root = this.projects()[0];
+			if (root && this.host.hasFocus && !this.current()) {
+				this.pickerWarmupUsed = true;
+				this.prewarm(root);
+			}
+		}, 250);
+	}
+
+	private releaseStartupPicker(): void {
+		this.instantiation.invokeFunction(accessor => {
+			if (this.current() || !accessor.get(IEditorService).editors.every(editor =>
+				editor instanceof GettingStartedInput || (editor instanceof CedianAgentInput && !editor.thread))) {
+				return;
+			}
+			if (canPark({
+				dirty: accessor.get(IWorkingCopyService).hasDirty,
+				terminals: accessor.get(ITerminalService).instances.length,
+				debugging: accessor.get(IDebugService).state !== State.Inactive,
+			})) {
+				// Native checks that another view is selected before closing this one.
+				void accessor.get(INativeHostService).parkProjectTab(0).catch(error => this.log.warn('Could not release the startup project picker', error));
+			}
+		});
 	}
 
 	/** Starts loading another project's workbench behind this one (vscode/patches/0032-cedian-prewarm-project-tab.patch). */
@@ -248,6 +314,11 @@ export class CedianProjectTabs extends Disposable implements IWorkbenchContribut
 		// Each hover asks again: one the main process closed after its wait (0032) loads anew, and a
 		// loaded one only restarts that wait. A failed prewarm leaves the click to report the error.
 		this.commands.executeCommand('cedian.prewarmProject', root).catch(() => { });
+	}
+
+	private queuePrewarm(root: string): void {
+		clearTimeout(this.prewarmTimer);
+		this.prewarmTimer = setTimeout(() => this.prewarm(root), PREWARM_DWELL_MS);
 	}
 
 	/** Keep the closing project available for confirmation dialogs. */
@@ -389,7 +460,7 @@ export class CedianProjectTabs extends Disposable implements IWorkbenchContribut
 		}
 		const activeElement = this.list.ownerDocument.activeElement;
 		const focusedRoot = this.list.contains(activeElement) ? (activeElement as HTMLElement).dataset.projectRoot : undefined;
-		const focusRoot = tabs.some(tab => tab.root === focusedRoot) ? focusedRoot : current;
+		const focusRoot = tabs.some(tab => tab.root === focusedRoot) ? focusedRoot : current ?? tabs[0]?.root;
 		clearNode(this.list);
 		const buttons: HTMLButtonElement[] = [];
 		const closable = tabs.length > 1;
@@ -421,10 +492,7 @@ export class CedianProjectTabs extends Disposable implements IWorkbenchContribut
 				});
 			}
 			if (!tab.on) {
-				button.addEventListener('pointerenter', () => {
-					clearTimeout(this.prewarmTimer);
-					this.prewarmTimer = setTimeout(() => this.prewarm(tab.root), PREWARM_DWELL_MS);
-				});
+				button.addEventListener('pointerenter', () => this.queuePrewarm(tab.root));
 				button.addEventListener('pointerleave', () => {
 					clearTimeout(this.prewarmTimer);
 					this.prewarmTimer = undefined;
@@ -491,6 +559,12 @@ export class CedianProjectTabs extends Disposable implements IWorkbenchContribut
 				button.tabIndex = -1;
 				buttons[next].tabIndex = 0;
 				buttons[next].focus();
+				if (!tabs[next].on) {
+					this.queuePrewarm(tabs[next].root);
+				} else {
+					clearTimeout(this.prewarmTimer);
+					this.prewarmTimer = undefined;
+				}
 			});
 		}
 		if (focusedRoot) {
