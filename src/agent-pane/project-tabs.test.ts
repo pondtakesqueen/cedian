@@ -2,6 +2,15 @@ import { describe, expect, it } from "vitest";
 import type { ThreadInfo } from "../protocol/wire.js";
 import { cacheText, counts, isScratch, nextAfterClose, tabsFromCache, projectName, projectsOf, projectTabs, withoutProject, withProject } from "./project-tabs.js";
 
+it("lists saved projects in the launch window before a project has been selected", () => {
+  const tabs = projectTabs(undefined, ["/b", "/a"], new Map());
+  expect(tabs.map(({ root, on }) => ({ root, on }))).toEqual([
+    { root: "/b", on: false },
+    { root: "/a", on: false },
+  ]);
+  expect(tabsFromCache(cacheText(tabs), undefined)).toEqual(tabs);
+});
+
 const thread = (id: string, status: ThreadInfo["status"], extra: Partial<ThreadInfo> = {}): ThreadInfo =>
   ({ id, status, archived: false, messages: [], pending: [], title: id, task: "", updated_at: "2026-11-04T00:00:00Z", ...extra }) as unknown as ThreadInfo;
 

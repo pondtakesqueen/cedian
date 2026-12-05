@@ -1,0 +1,31 @@
+diff --git a/src/vs/platform/windows/electron-main/windowsMainService.ts b/src/vs/platform/windows/electron-main/windowsMainService.ts
+--- a/src/vs/platform/windows/electron-main/windowsMainService.ts
++++ b/src/vs/platform/windows/electron-main/windowsMainService.ts
+@@ -1681,9 +1681,12 @@
+ 		// New window
+ 		if (!window) {
+ 			const state = this.windowsStateHandler.getNewWindowState(configuration);
++			const startupPicker = options.initialStartup && !options.workspace && !options.filesToOpen &&
++				!options.emptyWindowBackupInfo && this.getWindowCount() === 0;
++			const localFolder = isSingleFolderWorkspaceIdentifier(options.workspace) && options.workspace.uri.scheme === Schemas.file;
+ 			const openInProjectTab = isMacintosh && (options.openInProjectTab || Boolean(
+ 				!options.forceNewTabbedWindow && !configuration.extensionDevelopmentPath && !configuration.extensionTestsPath &&
+-				!options.remoteAuthority && isSingleFolderWorkspaceIdentifier(options.workspace) && options.workspace.uri.scheme === Schemas.file
++				!options.remoteAuthority && (localFolder || startupPicker)
+ 			));
+ 
+ 			// Create the window
+diff --git a/src/vs/platform/native/electron-main/nativeHostMainService.ts b/src/vs/platform/native/electron-main/nativeHostMainService.ts
+--- a/src/vs/platform/native/electron-main/nativeHostMainService.ts
++++ b/src/vs/platform/native/electron-main/nativeHostMainService.ts
+@@ -1371,6 +1371,10 @@
+ 			}
+ 			if (!win.isDestroyed()) {
+ 				target.focus();
++				// Detached workbenches can still report DOM focus. The host knows which view was replaced.
++				if (source !== target && source?.win && isHostedProjectWindow(source.win) && !source.openedWorkspace && source.config?.isInitialStartup) {
++					source.send('vscode:cedianStartupPickerDetached');
++				}
+ 			}
+ 			return;
+ 		}

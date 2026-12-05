@@ -18,7 +18,9 @@ Decided 2026-10-21 in a planning discussion with the owner, then corrected the s
 ## Project tabs in the Electron build
 
 The current project-tab design lives in `CEDIAN_SPEC.md` §9. On macOS,
-one native BrowserWindow hosts the local project workbenches. Each project
+one native BrowserWindow hosts the startup picker and the local project
+workbenches. The focused, idle picker can prepare the first saved project
+and releases its empty view after selection when it has no work to keep. Each project
 has its own logical window ID and WebContentsView in a View container
 that also holds the project's Browser blocks. Switching selects a container
 and focuses its workbench. The renderer records click-to-ready after its
