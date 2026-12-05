@@ -4,6 +4,17 @@
 .cedian-agent-pane { container: agent-pane / inline-size; display: flex; flex-direction: column; height: 100%; font-family: var(--cedian-font-ui); font-size: var(--cedian-ui-size, 13px); line-height: var(--cedian-line-height, 1.6); color: var(--cedian-text); background: var(--cedian-app); }
 .cedian-agent-pane .conn { padding: 4px 12px; font-size: 12px; color: var(--cedian-warn); background: var(--cedian-sheet); border-bottom: 1px solid var(--cedian-line); }
 .cedian-agent-pane .log { flex: 1 1 auto; overflow-y: auto; padding: 8px 0; }
+/* These are native Chromium scroll areas, separate from the workbench's editor scrollbars. */
+.cedian-agent-pane :is(.log, .pinned, .popup, .input, .ans pre, .md-table) {
+  scrollbar-width: thin;
+  scrollbar-color: var(--cedian-text-faint) transparent;
+}
+@media (forced-colors: active) {
+  .cedian-agent-pane :is(.log, .pinned, .popup, .input, .ans pre, .md-table) {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+}
 .cedian-agent-pane .conv .earlier { display: block; margin: 4px auto 8px; }
 .cedian-agent-pane .empty { padding: 24px 16px; color: var(--cedian-text-muted); text-align: center; text-wrap: balance; }
 .cedian-agent-pane .empty.hero { padding: 18vh 16px 16px; }
@@ -12,9 +23,9 @@
 .cedian-agent-pane .starters { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 560px; margin: 0 auto; padding: 0 16px; }
 .cedian-agent-pane .starter { font: inherit; font-size: 13px; height: 28px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--cedian-field); color: var(--cedian-text-muted); box-shadow: inset 0 0 0 1px var(--cedian-line); cursor: pointer; }
 .cedian-agent-pane .starter:hover, .cedian-agent-pane .starter:focus-visible { color: var(--cedian-text); background: var(--cedian-raised); }
-.cedian-agent-pane .conv { padding: 8px 16px 12px; }
+.cedian-agent-pane .conv { padding: 8px var(--cedian-chat-inset) 12px; }
 .cedian-agent-pane :is(.col, .history-batch) { display: flex; flex-direction: column; gap: var(--cedian-gap, 12px); }
-.cedian-agent-pane .col { max-width: 680px; margin: 0 auto; }
+.cedian-agent-pane .col { max-width: var(--cedian-chat-measure); margin: 0 auto; }
 /* Offscreen batches skip style, layout and paint: with find open a 10k-block thread is all drawn, and painting it all took a frame of 33 ms (p95) while an answer streamed. */
 .cedian-agent-pane .history-batch { contain: layout; content-visibility: auto; contain-intrinsic-size: auto 1600px; }
 .cedian-agent-pane .history-batch.recent { content-visibility: visible; }
@@ -22,13 +33,13 @@
 /* An answer's Markdown (src/agent-pane/markdown.ts): the pane's own sizes, a step apart, no page titles. */
 .cedian-agent-pane .ans > :first-child { margin-top: 0; }
 .cedian-agent-pane .ans > :last-child { margin-bottom: 0; }
-.cedian-agent-pane .ans p, .cedian-agent-pane .ans ul, .cedian-agent-pane .ans ol, .cedian-agent-pane .ans pre, .cedian-agent-pane .ans blockquote, .cedian-agent-pane .ans .md-table { margin: 0 0 8px; }
+.cedian-agent-pane .ans p, .cedian-agent-pane .ans ul, .cedian-agent-pane .ans ol, .cedian-agent-pane .ans pre, .cedian-agent-pane .ans blockquote, .cedian-agent-pane .ans .md-table { margin: 0 0 10px; }
 .cedian-agent-pane .ans h3, .cedian-agent-pane .ans h4, .cedian-agent-pane .ans h5, .cedian-agent-pane .ans h6 { margin: 14px 0 6px; font-weight: 600; line-height: 1.4; }
 .cedian-agent-pane .ans h3 { font-size: 15px; }
 .cedian-agent-pane .ans h4 { font-size: 14px; }
 .cedian-agent-pane .ans h5, .cedian-agent-pane .ans h6 { font-size: 13px; color: var(--cedian-text-muted); }
 .cedian-agent-pane .ans ul, .cedian-agent-pane .ans ol { padding-left: 20px; }
-.cedian-agent-pane .ans li + li { margin-top: 2px; }
+.cedian-agent-pane .ans li + li { margin-top: 4px; }
 .cedian-agent-pane .ans li > ul, .cedian-agent-pane .ans li > ol, .cedian-agent-pane .ans li > p { margin: 2px 0 0; }
 .cedian-agent-pane .ans code { font-family: var(--cedian-font-code); font-size: var(--cedian-code-size, 12px); padding: 1px 4px; border-radius: 4px; background: color-mix(in srgb, var(--cedian-text) 7%, transparent); }
 /* A code block that overflows shows a shadow at its right edge until it is scrolled to the end:
@@ -128,7 +139,7 @@
 .cedian-agent-pane .sel, .cedian-settings .sel, .cedian-settings .input { font: inherit; font-size: 12px; color: var(--cedian-text); background: var(--cedian-field); border: 1px solid var(--cedian-line); border-radius: 8px; padding: 2px 6px; }
 :is(.cedian-agent-pane, .pip-thread) .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--cedian-text-faint); flex: none; }
 :is(.cedian-agent-pane, .pip-thread) .dot.st-working, :is(.cedian-agent-pane, .pip-thread) .dot.st-queued { background: var(--cedian-working); }
-:is(.cedian-agent-pane, .pip-thread) .dot.st-done { background: var(--cedian-accent); }
+:is(.cedian-agent-pane, .pip-thread) .dot.st-done { background: var(--cedian-text-faint); }
 :is(.cedian-agent-pane, .pip-thread) .dot.st-failed, :is(.cedian-agent-pane, .pip-thread) .dot.st-interrupted { background: var(--cedian-failed); }
 :is(.cedian-agent-pane, .pip-thread) .dot.st-asking { background: var(--cedian-warn); }
 :is(.cedian-agent-pane, .pip-thread) .dot.st-none { display: none; }
@@ -197,7 +208,7 @@
 :is(.cedian-agent-pane, .pip-thread) svg.i { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 :is(.cedian-agent-pane, .pip-thread) svg.i-stop { fill: currentColor; stroke: none; }
 :is(.cedian-agent-pane, .pip-thread) svg.i-chevron { width: 11px; height: 11px; color: var(--cedian-text-faint); pointer-events: none; }
-.cedian-agent-pane > .head { flex: none; display: flex; flex-direction: column; gap: 4px; padding: 8px 12px 6px; border-bottom: 1px solid var(--cedian-line); }
+.cedian-agent-pane > .head { flex: none; display: flex; flex-direction: column; gap: 4px; padding: 8px var(--cedian-chat-column-inset) 6px; border-bottom: 1px solid var(--cedian-line); }
 :is(.cedian-agent-pane > .head, .pip-thread) .r1 { display: flex; align-items: center; gap: 4px; min-width: 0; height: 30px; }
 .cedian-agent-pane > .head .r2 { display: flex; align-items: center; gap: 10px; min-width: 0; height: 22px; color: var(--cedian-text-faint); font-size: 12px; }
 .cedian-agent-pane > .head .sp { flex: 1 1 0; min-width: 0; }
@@ -209,7 +220,6 @@
 :is(.cedian-agent-pane > .head, .pip-thread) .status { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; line-height: 20px; padding: 0 8px 0 7px; border-radius: 999px; white-space: nowrap; color: var(--cedian-text-muted); background: var(--cedian-field); }
 :is(.cedian-agent-pane > .head, .pip-thread) .status .dot { width: 6px; height: 6px; }
 :is(.cedian-agent-pane > .head, .pip-thread) .status.st-working, :is(.cedian-agent-pane > .head, .pip-thread) .status.st-queued { color: var(--cedian-working); background: color-mix(in srgb, var(--cedian-working) 12%, transparent); }
-:is(.cedian-agent-pane > .head, .pip-thread) .status.st-done { color: var(--cedian-accent-text); background: color-mix(in srgb, var(--cedian-accent) 10%, transparent); }
 :is(.cedian-agent-pane > .head, .pip-thread) .status.st-failed, :is(.cedian-agent-pane > .head, .pip-thread) .status.st-interrupted { color: var(--cedian-failed); background: color-mix(in srgb, var(--cedian-failed) 10%, transparent); }
 :is(.cedian-agent-pane > .head, .pip-thread) .status.st-asking { color: var(--cedian-warn); background: color-mix(in srgb, var(--cedian-warn) 12%, transparent); }
 :is(.cedian-agent-pane > .head, .pip-thread) .status.st-working .dot { animation: cedian-pulse 1.4s ease-in-out infinite; }
@@ -316,6 +326,15 @@
 .cedian-agent-pane .fail-out { margin: 2px 10px 8px 33px; padding: 6px 8px; border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--cedian-failed); background: color-mix(in srgb, var(--cedian-failed) 8%, transparent); }
 .cedian-agent-pane .receipt { border-radius: 12px; background: var(--cedian-raised); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cedian-accent) 55%, transparent); padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
 .cedian-agent-pane .receipt.unv { box-shadow: inset 0 0 0 1px var(--cedian-line-strong); }
+.cedian-agent-pane .receipt.no-changes { display: block; background: transparent; box-shadow: none; padding: 0; }
+.cedian-agent-pane .receipt.no-changes > summary {
+  display: inline-flex; align-items: center; min-height: 28px; gap: 4px;
+  padding: 0 6px; margin-inline-start: -6px; border-radius: 6px;
+  color: var(--cedian-text-muted); font-size: 12px; cursor: pointer; list-style: none;
+}
+.cedian-agent-pane .receipt.no-changes > summary::-webkit-details-marker { display: none; }
+.cedian-agent-pane .receipt.no-changes > summary:hover { background: var(--cedian-hover); color: var(--cedian-text); }
+.cedian-agent-pane .receipt.no-changes > summary:focus-visible { outline: 2px solid var(--vscode-focusBorder, var(--cedian-accent)); outline-offset: -2px; }
 .cedian-agent-pane .receipt .rhead { min-width: 0; }
 .cedian-agent-pane .receipt .verdict { flex: 1 1 auto; font-weight: 500; }
 .cedian-agent-pane .vbadge, .cedian-agent-pane .ubadge { flex: none; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 12px; line-height: 20px; padding: 0 8px; border-radius: 999px; }
@@ -370,24 +389,39 @@
 /* Option D of the design/agent-panel glass round: the header's rule gives way to a soft edge (a
    fade laid over the log's top), and the queue and composer float over the log's end in the dock,
    the composer as the pane's one piece of glass. The fades are painted strips, not a mask on the
-   log: a mask cost 15 to 50 of 600 scroll frames in test/smoke/scroll.mjs, the strips none.
-   Concentric corners: composer 18 = send 10 + 8. */
-.cedian-agent-pane { position: relative; }
+   log: a mask cost 15 to 50 of 600 scroll frames in test/smoke/scroll.mjs, the strips none. */
+.cedian-agent-pane {
+  position: relative;
+  --cedian-chat-inset: clamp(12px, 3cqi, 24px);
+  --cedian-chat-measure: 680px;
+  --cedian-chat-column-inset: max(var(--cedian-chat-inset), (100% - var(--cedian-chat-measure)) / 2);
+}
 .cedian-agent-pane > .head { position: relative; z-index: 2; border-bottom: 0; }
 .cedian-agent-pane > .head::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 16px; pointer-events: none; background: linear-gradient(var(--cedian-app), color-mix(in srgb, var(--cedian-app) 0%, transparent)); }
-.cedian-agent-pane > .log { padding: 14px 0 calc(var(--dock-h, 0px) + 8px); }
+.cedian-agent-pane > .log { padding: 14px 0 calc(var(--dock-h, 0px) + 8px); scrollbar-gutter: stable both-edges; }
 .cedian-agent-pane > .dock::after { content: ""; position: absolute; z-index: -1; left: 0; right: 0; bottom: 0; height: 14px; background: var(--cedian-app); }
 .cedian-agent-pane > .dock { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; pointer-events: none; }
 .cedian-agent-pane > .dock > * { pointer-events: auto; }
-.cedian-agent-pane > .dock .composer { border-radius: 12px; background: color-mix(in srgb, var(--cedian-raised) 74%, transparent); -webkit-backdrop-filter: blur(16px) saturate(1.7); backdrop-filter: blur(16px) saturate(1.7); box-shadow: inset 0 0 0 1px var(--cedian-line-strong), 0 10px 30px rgba(0, 0, 0, .14); }
-.cedian-agent-pane > .dock .composer:focus-within { box-shadow: inset 0 0 0 1px var(--cedian-composer-focus), 0 10px 30px rgba(0, 0, 0, .14); }
-.cedian-agent-pane > .dock .send { border-radius: 999px; }
+.cedian-agent-pane > .dock :is(.pinned, .queue) { padding-inline: var(--cedian-chat-column-inset); }
 /* Synara's composer (github.com/Emanuele-web04/synara, MIT): one rounded field a step lighter than
    the pane, a hairline and a soft spread shadow, no box inside it; a bare +, the permission (in the
    warning colour when it may write anywhere), the model and effort as plain text with chevrons,
    and a round send, grey until there is something to send. */
-.cedian-agent-pane > .dock .composer { border-radius: 12px; padding: 12px 8px 8px 8px; background: color-mix(in srgb, var(--cedian-raised) 60%, transparent); box-shadow: inset 0 0 0 1px var(--cedian-line), 0 4px 18px -6px rgb(0 0 0 / 10%); }
-.cedian-agent-pane > .dock .composer:focus-within { box-shadow: inset 0 0 0 1px var(--cedian-composer-focus), 0 4px 18px -6px rgb(0 0 0 / 10%); }
+.cedian-agent-pane > .dock .composer {
+  margin-inline: var(--cedian-chat-column-inset);
+  border-radius: 12px;
+  padding: 12px 8px 8px;
+  background: color-mix(in srgb, var(--cedian-raised) 84%, transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(1.7);
+  backdrop-filter: blur(16px) saturate(1.7);
+  box-shadow: inset 0 0 0 1px var(--cedian-line), 0 4px 18px -6px rgb(0 0 0 / 10%);
+}
+.cedian-agent-pane > .dock .composer:focus-within {
+  box-shadow: inset 0 0 0 2px var(--cedian-composer-focus), 0 4px 18px -6px rgb(0 0 0 / 10%);
+}
+@media (forced-colors: active) {
+  .cedian-agent-pane > .dock .composer:focus-within { outline: 2px solid Highlight; }
+}
 .cedian-agent-pane .composer .input, .cedian-agent-pane .composer .input:focus { box-shadow: none; border-radius: 0; padding: 0 8px; background: transparent; }
 .cedian-agent-pane .composer .input::placeholder { color: color-mix(in srgb, var(--cedian-text-faint) 75%, transparent); }
 .cedian-agent-pane .composer .pill, .cedian-agent-pane .composer .chip.check, .cedian-agent-pane .composer .ib { border-radius: 999px; }
@@ -431,7 +465,7 @@
 /* The composer's focus is one quiet line on its card, as a focused block's tab is a step darker:
    not the lime ring twice over (the card's, and the field's own inside it). The field inside the
    card draws none; the card's line is the text colour at 40%, clear in light and dark. */
-.cedian-agent-pane { --cedian-composer-focus: color-mix(in srgb, var(--cedian-text) 40%, transparent); }
+.cedian-agent-pane { --cedian-composer-focus: color-mix(in srgb, var(--cedian-text) 52%, transparent); }
 .cedian-agent-pane .composer .input:focus { box-shadow: none; }
 .cedian-agent-pane .card .tabs { flex-wrap: wrap; gap: 2px; align-self: flex-start; max-width: 100%; padding: 2px; border-radius: 8px; background: var(--cedian-field); box-shadow: none; }
 .cedian-agent-pane .card .tabs .tab { font: inherit; font-size: 12px; line-height: 20px; color: var(--cedian-text-muted); background: none; border: 0; border-radius: 8px; padding: 1px 10px; white-space: nowrap; cursor: pointer; box-shadow: none; }

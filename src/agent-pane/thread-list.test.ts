@@ -20,8 +20,17 @@ describe("the Threads list", () => {
       info({ id: "d", status: "done", updated_at: "2" }),
     ]);
     expect(sections.map((s) => [s.label, s.rows.map((r) => r.id)])).toEqual([["Needs you", ["c"]], ["Working", ["b"]], ["Earlier", ["d", "a"]]]);
-    expect(sections[0].rows[0].note).toBe("asking");
+    expect(sections[0].rows[0].note).toBe("Waiting");
     expect(sections[1].rows[0].note).toBe("1/2");
+  });
+  test("labels rows that need attention independently of the completion state", () => {
+    const sections = threadSections([
+      info({ id: "done", status: "done", needs_you: true }),
+      info({ id: "failed", status: "failed" }),
+      info({ id: "queued", status: "queued" }),
+    ]);
+    const notes = Object.fromEntries(sections.flatMap(section => section.rows.map(row => [row.id, row.note])));
+    expect(notes).toEqual({ done: "Needs you", failed: "Failed", queued: "Queued" });
   });
   test("puts finished threads under the day they ended, and a thread's PR and worktree under its title", () => {
     const now = new Date(2026, 10, 15, 10, 0).getTime();
@@ -62,6 +71,7 @@ describe("the Threads list", () => {
     listener({ kind: "threads", cwd: "/r", threads: [info({ id: "a", status: "asking", title: "Ask" }), info({ id: "b", status: "working", title: "Work" })] });
     expect([...list.root.querySelectorAll(".group-head .label")].map((n) => n.textContent)).toEqual(["Needs you", "Working"]);
     expect(list.root.querySelector(".thread-row.on")?.textContent).toContain("Work");
+    expect(list.root.querySelector(".g-needs .thread-row")?.getAttribute("aria-label")).toBe("Ask, Waiting");
     list.root.querySelector<HTMLButtonElement>(".g-needs .thread-row")!.click();
     expect(opened).toEqual(["a"]);
     current = "a";

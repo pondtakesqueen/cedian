@@ -177,7 +177,9 @@ describe("agent pane", () => {
     expect(receipt).toMatchObject({ verified: false, verdict: "" });
     expect(itemLabel(receipt)).toBe("Run ended: no changes");
     const root = renderItems(document, drawn);
-    expect(root.querySelector(".receipt .ubadge")?.textContent).toBe("no changes");
+    const summary = root.querySelector<HTMLDetailsElement>("details.receipt");
+    expect(summary?.querySelector("summary")?.textContent).toBe("No changes");
+    expect(summary?.open).toBe(false);
     expect(root.querySelector(".receipt .verdict")).toBeNull();
     expect(root.querySelector(".receipt .stats")?.textContent).toBe("1 turn · 1s · $0.00");
   });

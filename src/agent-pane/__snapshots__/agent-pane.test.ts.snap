@@ -12,7 +12,7 @@ exports[`agent pane > denied-call > draws 1`] = `
 [ubub] publish the package
 [tools fail] 1 tool · bash | 1 failed | bash | npm publish | denied by deny-list:deploy: npm publish publishes or deploys; ask the user to run it
 [ans] Publishing is on the deny list, so I left it for you.
-[receipt unv] no changes | 2 turns · 0s · $0.00"
+[receipt unv no-changes] No changes | 2 turns · 0s · $0.00"
 `;
 
 exports[`agent pane > edit-and-check > draws 1`] = `
