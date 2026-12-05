@@ -10,12 +10,13 @@ import { ipcRenderer } from '../../../../base/parts/sandbox/electron-browser/glo
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { INativeHostService } from '../../../../platform/native/common/native.js';
-import { registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
+import { getWorkbenchContribution, registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
 import { IEditorGroupsService } from '../../../services/editor/common/editorGroupsService.js';
 import { IHostService } from '../../../services/host/browser/host.js';
 import { IWorkbenchLayoutService } from '../../../services/layout/browser/layoutService.js';
 import { ILifecycleService, LifecyclePhase } from '../../../services/lifecycle/common/lifecycle.js';
 import { CURTAIN, LIFTING } from '../browser/blocks/curtain.js';
+import { CedianCurtain } from '../browser/curtain.js';
 
 CommandsRegistry.registerCommand('cedian.showProject', (accessor, root: string, clickedAt = Date.now(), scrollLeft?: number) =>
 	accessor.get(INativeHostService).showProjectTab(root, clickedAt, scrollLeft));
@@ -80,6 +81,9 @@ class CedianProjectHandoffTiming extends Disposable {
 		const onHandoff = (_event: unknown, clickedAt: unknown, kind: unknown) => {
 			if (typeof clickedAt !== 'number' || !Number.isFinite(clickedAt) || (kind !== 'warm' && kind !== 'cold')) {
 				return;
+			}
+			if (kind === 'cold') {
+				getWorkbenchContribution<CedianCurtain>(CedianCurtain.ID).finishOnHandoff();
 			}
 			const id = ++serial;
 			mainWindow.cancelAnimationFrame(frame);

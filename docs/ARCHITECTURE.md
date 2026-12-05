@@ -53,7 +53,7 @@ The native macOS desktop for [cedia](https://github.com/pongsathonkheereekaew/ce
                     snapshots/<worktree slug>/   (shadow git)
 ```
 
-- The daemon is always its own process, registered as a LaunchAgent (`cedian-daemon install` until there is an app bundle, then `SMAppService`). The window starts it when it is not running and talks to it only over the socket, in development too. Quitting the window never stops a thread.
+- The daemon is always its own process, registered as a LaunchAgent (`cedian-daemon install` until there is an app bundle, then `SMAppService`). The Electron main process checks and starts it during app launch. Workbenches talk to it over the socket, in development too. Quitting the window never stops a thread.
 - One prompt is one cedia run: `cedia -p <text> --thread <id> --output-format stream-json`, with the thread's worktree as `--cwd`. A thread with no running prompt has no process. Text typed while a run works goes in with `cedia threads send <id> <text>` and reaches the model at the next turn boundary. SIGTERM aborts. A long-lived `cedia serve` is added only when host tools need it.
 - `<slug>` is the project's: every worktree of a repository files its threads and sessions under the main worktree's root (cedia PR #19). Snapshots stay per worktree.
 - Pane kinds in v1: agent, terminal, file (text, image, video, PDF and Office through Quick Look, with a file tree), editor, review, browser. No agent sidebar: the agent is a pane of blocks.
