@@ -7,7 +7,7 @@ import { mainWindow } from '../../../../base/browser/window.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { isMacintosh } from '../../../../base/common/platform.js';
 import { ipcRenderer } from '../../../../base/parts/sandbox/electron-browser/globals.js';
-import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
+import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { INativeHostService } from '../../../../platform/native/common/native.js';
 import { getWorkbenchContribution, registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
@@ -17,9 +17,13 @@ import { IWorkbenchLayoutService } from '../../../services/layout/browser/layout
 import { ILifecycleService, LifecyclePhase } from '../../../services/lifecycle/common/lifecycle.js';
 import { CURTAIN, LIFTING } from '../browser/blocks/curtain.js';
 import { CedianCurtain } from '../browser/curtain.js';
+import { revealTranscriptSearch } from '../browser/transcriptSearch.js';
+import type { TranscriptSearchTarget } from '../browser/agent-pane/pane.js';
 
-CommandsRegistry.registerCommand('cedian.showProject', (accessor, root: string, clickedAt = Date.now(), scrollLeft?: number) =>
-	accessor.get(INativeHostService).showProjectTab(root, clickedAt, scrollLeft));
+CommandsRegistry.registerCommand('cedian.showProject', (accessor, root: string, clickedAt: number = Date.now(), scrollLeft?: number, match?: TranscriptSearchTarget) =>
+	accessor.get(INativeHostService).showProjectTab(root, clickedAt, scrollLeft, match));
+
+CommandsRegistry.registerCommand('cedian.revealTranscriptSearch', revealTranscriptSearch);
 
 CommandsRegistry.registerCommand('cedian.prewarmProject', (accessor, root: string) =>
 	accessor.get(INativeHostService).prewarmProjectTab(root));
@@ -36,6 +40,7 @@ class CedianProjectHandoffTiming extends Disposable {
 		@INativeHostService native: INativeHostService,
 		@ILifecycleService lifecycle: ILifecycleService,
 		@ILogService log: ILogService,
+		@ICommandService commands: ICommandService,
 	) {
 		super();
 		if (isMacintosh) {
@@ -78,9 +83,14 @@ class CedianProjectHandoffTiming extends Disposable {
 		};
 		let serial = 0;
 		let frame = 0;
-		const onHandoff = (_event: unknown, clickedAt: unknown, kind: unknown) => {
+		const onHandoff = (_event: unknown, clickedAt: unknown, kind: unknown, match?: TranscriptSearchTarget) => {
 			if (typeof clickedAt !== 'number' || !Number.isFinite(clickedAt) || (kind !== 'warm' && kind !== 'cold')) {
 				return;
+			}
+			if (match && typeof match.thread === 'string' && typeof match.query === 'string'
+				&& Number.isSafeInteger(match.block) && match.block >= 0) {
+				void commands.executeCommand('cedian.revealTranscriptSearch', match)
+					.catch(error => log.warn('Could not open the transcript search result', error));
 			}
 			if (kind === 'cold') {
 				getWorkbenchContribution<CedianCurtain>(CedianCurtain.ID).finishOnHandoff();

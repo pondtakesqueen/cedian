@@ -32,6 +32,7 @@ use crate::{
     seen::Seen,
     thread_store::ThreadStore,
     thread_watch::{Fingerprints, fingerprint},
+    transcript_search::{SearchJob, SearchQueue},
 };
 
 pub type Shared = Arc<Mutex<Daemon>>;
@@ -54,6 +55,7 @@ struct Client {
     background: HashMap<PathBuf, String>,
     /// The open threads this client acks, and its credit for each (`flow`).
     flows: HashMap<String, Flow>,
+    transcript_search: SearchQueue,
 }
 
 pub struct Daemon {
@@ -301,6 +303,7 @@ impl Daemon {
                 watching: HashMap::new(),
                 background: HashMap::new(),
                 flows: HashMap::new(),
+                transcript_search: SearchQueue::default(),
             },
         );
         self.send(
@@ -669,6 +672,23 @@ impl Daemon {
                         daemon.send(client, Notice::Threads { cwd, threads });
                     }
                     Err(error) => daemon.error(client, format!("{error:#}")),
+                }
+            }
+            Request::SearchTranscripts { id, query, cwd } => {
+                let daemon = lock(shared);
+                if let Some(window) = daemon.clients.get(&client) {
+                    window.transcript_search.submit(SearchJob {
+                        id,
+                        query,
+                        cwd: cwd.filter(|cwd| window.watching.contains_key(cwd)),
+                        home: daemon.home.clone(),
+                        reply: window.tx.clone(),
+                    });
+                }
+            }
+            Request::CancelTranscriptSearch { id } => {
+                if let Some(window) = lock(shared).clients.get(&client) {
+                    window.transcript_search.cancel(&id);
                 }
             }
             Request::Open { cwd, thread } => lock(shared).open(client, &cwd, &thread),
