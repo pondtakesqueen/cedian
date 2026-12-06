@@ -1,0 +1,238 @@
+diff --git a/src/vs/base/browser/ui/splitview/splitview.ts b/src/vs/base/browser/ui/splitview/splitview.ts
+--- a/src/vs/base/browser/ui/splitview/splitview.ts
++++ b/src/vs/base/browser/ui/splitview/splitview.ts
+@@ -83,6 +83,9 @@
+ 	 */
+ 	readonly snap?: boolean;
+ 
++	/** Allow an edge drag to reopen a snapped view at its last visible size. */
++	readonly restoreSnapSize?: boolean;
++
+ 	/**
+ 	 * View instances are supposed to fire the {@link IView.onDidChange} event whenever
+ 	 * any of the constraint properties have changed:
+@@ -257,6 +260,7 @@
+ 	get priority(): LayoutPriority | undefined { return this.view.priority; }
+ 	get proportionalLayout(): boolean { return this.view.proportionalLayout ?? true; }
+ 	get snap(): boolean { return !!this.view.snap; }
++	get restoreSnapSize(): boolean { return !!this.view.restoreSnapSize; }
+ 
+ 	set enabled(enabled: boolean) {
+ 		this.container.style.pointerEvents = enabled ? '' : 'none';
+@@ -321,7 +325,10 @@
+ 	readonly index: number;
+ 	readonly limitDelta: number;
+ 	readonly size: number;
++	readonly startedHidden?: boolean;
+ }
++
++const SNAP_HYSTERESIS = 24;
+ 
+ interface ISashDragState {
+ 	index: number;
+@@ -941,22 +948,14 @@
+ 					const viewItem = this.viewItems[snapBeforeIndex];
+ 					const halfSize = Math.floor(viewItem.viewMinimumSize / 2);
+ 
+-					snapBefore = {
+-						index: snapBeforeIndex,
+-						limitDelta: viewItem.visible ? minDelta - halfSize : minDelta + halfSize,
+-						size: viewItem.size
+-					};
++					snapBefore = this.createDragSnapState(snapBeforeIndex, viewItem.visible ? minDelta - halfSize : minDelta + halfSize);
+ 				}
+ 
+ 				if (typeof snapAfterIndex === 'number') {
+ 					const viewItem = this.viewItems[snapAfterIndex];
+ 					const halfSize = Math.floor(viewItem.viewMinimumSize / 2);
+ 
+-					snapAfter = {
+-						index: snapAfterIndex,
+-						limitDelta: viewItem.visible ? maxDelta + halfSize : maxDelta - halfSize,
+-						size: viewItem.size
+-					};
++					snapAfter = this.createDragSnapState(snapAfterIndex, viewItem.visible ? maxDelta + halfSize : maxDelta - halfSize);
+ 				}
+ 			}
+ 
+@@ -964,6 +963,35 @@
+ 		};
+ 
+ 		resetSashDragState(start, alt);
++	}
++
++	private createDragSnapState(index: number, limitDelta: number): ISashDragSnapState {
++		const item = this.viewItems[index];
++		return {
++			index,
++			limitDelta,
++			size: item.restoreSnapSize ? item.cachedVisibleSize ?? item.size : item.size,
++			startedHidden: item.restoreSnapSize ? !item.visible : undefined
++		};
++	}
++
++	private updateDragSnap(delta: number, snap: ISashDragSnapState, before: boolean): boolean {
++		const item = this.viewItems[snap.index];
++		const { startedHidden } = snap;
++		let limit = snap.limitDelta;
++		if (item.visible === startedHidden) {
++			const direction = before ? 1 : -1;
++			limit += (item.visible ? -direction : direction) * SNAP_HYSTERESIS;
++		}
++
++		const visible = before ? delta >= limit : delta < limit;
++		if (visible === item.visible) {
++			return false;
++		}
++
++		item.setVisible(visible, snap.size);
++
++		return true;
+ 	}
+ 
+ 	private onSashChange({ current }: ISashEvent): void {
+@@ -1283,24 +1311,19 @@
+ 		const minDelta = Math.max(minDeltaUp, minDeltaDown, overloadMinDelta);
+ 		const maxDelta = Math.min(maxDeltaDown, maxDeltaUp, overloadMaxDelta);
+ 
+-		let snapped = false;
+-
+-		if (snapBefore) {
+-			const snapView = this.viewItems[snapBefore.index];
+-			const visible = delta >= snapBefore.limitDelta;
+-			snapped = visible !== snapView.visible;
+-			snapView.setVisible(visible, snapBefore.size);
+-		}
+-
+-		if (!snapped && snapAfter) {
+-			const snapView = this.viewItems[snapAfter.index];
+-			const visible = delta < snapAfter.limitDelta;
+-			snapped = visible !== snapView.visible;
+-			snapView.setVisible(visible, snapAfter.size);
+-		}
+-
+-		if (snapped) {
+-			return this.resize(index, delta, sizes, lowPriorityIndexes, highPriorityIndexes, overloadMinDelta, overloadMaxDelta);
++		const snapped = (snapBefore && this.updateDragSnap(delta, snapBefore, true))
++			|| (snapAfter && this.updateDragSnap(delta, snapAfter, false));
++		// An edge drag shows the remembered size for the rest of the gesture. Resizing
++		// starts with the next grab of the now-visible divider.
++		let restoredDelta: number | undefined;
++		if (snapBefore?.startedHidden && this.viewItems[snapBefore.index].visible) {
++			restoredDelta = snapBefore.size;
++		} else if (snapAfter?.startedHidden && this.viewItems[snapAfter.index].visible) {
++			restoredDelta = -snapAfter.size;
++		}
++
++		if (snapped || restoredDelta !== undefined) {
++			return this.resize(index, restoredDelta ?? delta, sizes, lowPriorityIndexes, highPriorityIndexes, overloadMinDelta, overloadMaxDelta);
+ 		}
+ 
+ 		delta = clamp(delta, minDelta, maxDelta);
+@@ -1411,18 +1434,24 @@
+ 			const min = !(collapsesDown[index] && expandsUp[index + 1]);
+ 			const max = !(expandsDown[index] && collapsesUp[index + 1]);
+ 
++			let edgeDragSide: 'start' | 'end' | undefined;
+ 			if (min && max) {
+ 				const upIndexes = range(index, -1);
+ 				const downIndexes = range(index + 1, this.viewItems.length);
+ 				const snapBeforeIndex = this.findFirstSnapIndex(upIndexes);
+ 				const snapAfterIndex = this.findFirstSnapIndex(downIndexes);
+-
+-				const snappedBefore = typeof snapBeforeIndex === 'number' && !this.viewItems[snapBeforeIndex].visible;
+-				const snappedAfter = typeof snapAfterIndex === 'number' && !this.viewItems[snapAfterIndex].visible;
+-
+-				if (snappedBefore && collapsesUp[index] && (position > 0 || this.startSnappingEnabled)) {
++				const before = typeof snapBeforeIndex === 'number' ? this.viewItems[snapBeforeIndex] : undefined;
++				const after = typeof snapAfterIndex === 'number' ? this.viewItems[snapAfterIndex] : undefined;
++
++				if (before && !before.visible && collapsesUp[index] && (position > 0 || this.startSnappingEnabled || before.restoreSnapSize)) {
+ 					sash.state = SashState.AtMinimum;
+-				} else if (snappedAfter && collapsesDown[index] && (position < this._contentSize || this.endSnappingEnabled)) {
++					if (position === 0 && before.restoreSnapSize) {
++						edgeDragSide = 'start';
++					}
++				} else if (after && !after.visible && collapsesDown[index] && (position < this._contentSize || this.endSnappingEnabled || after.restoreSnapSize)) {
++					if (position === this._contentSize && after.restoreSnapSize) {
++						edgeDragSide = 'end';
++					}
+ 					sash.state = SashState.AtMaximum;
+ 				} else {
+ 					sash.state = SashState.Disabled;
+@@ -1434,6 +1463,7 @@
+ 			} else {
+ 				sash.state = SashState.Enabled;
+ 			}
++			sash.edgeDragSide = edgeDragSide;
+ 		}
+ 	}
+ 
+diff --git a/src/vs/base/browser/ui/grid/gridview.ts b/src/vs/base/browser/ui/grid/gridview.ts
+--- a/src/vs/base/browser/ui/grid/gridview.ts
++++ b/src/vs/base/browser/ui/grid/gridview.ts
+@@ -96,6 +96,7 @@
+ 	 * @defaultValue `false`
+ 	 */
+ 	readonly snap?: boolean;
++	readonly restoreSnapSize?: boolean;
+ 
+ 	/**
+ 	 * View instances are supposed to fire this event whenever any of the constraint
+@@ -877,6 +878,10 @@
+ 
+ 	get snap(): boolean | undefined {
+ 		return this.view.snap;
++	}
++
++	get restoreSnapSize(): boolean | undefined {
++		return this.view.restoreSnapSize;
+ 	}
+ 
+ 	get minimumOrthogonalSize(): number {
+diff --git a/src/vs/workbench/browser/parts/sidebar/sidebarPart.ts b/src/vs/workbench/browser/parts/sidebar/sidebarPart.ts
+--- a/src/vs/workbench/browser/parts/sidebar/sidebarPart.ts
++++ b/src/vs/workbench/browser/parts/sidebar/sidebarPart.ts
+@@ -50,6 +50,7 @@
+ 	readonly minimumHeight: number = 0;
+ 	readonly maximumHeight: number = Number.POSITIVE_INFINITY;
+ 	override get snap(): boolean { return true; }
++	get restoreSnapSize(): boolean { return true; }
+ 
+ 	readonly priority: LayoutPriority = LayoutPriority.Low;
+ 
+diff --git a/src/vs/base/browser/ui/sash/sash.ts b/src/vs/base/browser/ui/sash/sash.ts
+--- a/src/vs/base/browser/ui/sash/sash.ts
++++ b/src/vs/base/browser/ui/sash/sash.ts
+@@ -272,6 +272,12 @@
+ 	private _orthogonalEndSash: Sash | undefined;
+ 	private readonly orthogonalEndDragHandleDisposables = this._register(new DisposableStore());
+ 	private _orthogonalEndDragHandle: HTMLElement | undefined;
++
++	/** Put a collapsed edge sash's hit area inside the workbench. */
++	set edgeDragSide(side: 'start' | 'end' | undefined) {
++		this.el.classList.toggle('edge-drag-start', side === 'start');
++		this.el.classList.toggle('edge-drag-end', side === 'end');
++	}
+ 
+ 	get state(): SashState { return this._state; }
+ 	get orthogonalStartSash(): Sash | undefined { return this._orthogonalStartSash; }
+diff --git a/src/vs/base/browser/ui/sash/sash.css b/src/vs/base/browser/ui/sash/sash.css
+--- a/src/vs/base/browser/ui/sash/sash.css
++++ b/src/vs/base/browser/ui/sash/sash.css
+@@ -52,6 +52,15 @@
+ 	top: 0;
+ 	width: var(--vscode-sash-size);
+ 	height: 100%;
++}
++
++/* Edge handles need room inside the workbench even when the sash has an inline size. */
++.monaco-sash.vertical:is(.edge-drag-start, .edge-drag-end) {
++	width: calc(var(--vscode-sash-size) + 4px) !important;
++}
++
++.monaco-sash.vertical.edge-drag-end {
++	margin-left: -4px;
+ }
+ 
+ .monaco-sash.horizontal {
