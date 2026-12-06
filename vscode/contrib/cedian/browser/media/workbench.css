@@ -14,6 +14,15 @@
 	--monaco-monospace-font: var(--cedian-font-code, "SF Mono", Monaco, Menlo, monospace);
 }
 
+/* Shared geometry for the project strip, Threads, and workbench actions. */
+.monaco-workbench {
+	--cedian-chrome-row-height: 30px;
+	--cedian-chrome-action-size: 28px;
+	--cedian-chrome-radius: 8px;
+	--cedian-chrome-gap: 4px;
+	--cedian-chrome-focus: var(--vscode-focusBorder, var(--cedian-accent));
+}
+
 /* VS Code's own controls with the agent pane's corners (agentPane.css): buttons 8px, fields 6px,
    Source Control's commit message box drawn as a field. Only corners: VS Code's layout stays. */
 .monaco-workbench .monaco-text-button { border-radius: 8px; }
@@ -195,12 +204,12 @@
    28 px target, the icon still 16 px. Their hover already names the action and its key. */
 .monaco-workbench .part.editor .editor-group-container .editor-actions .action-item > .action-label.codicon {
 	box-sizing: border-box;
-	min-width: 28px;
-	height: 28px;
+	min-width: var(--cedian-chrome-action-size);
+	height: var(--cedian-chrome-action-size);
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	border-radius: 6px;
+	border-radius: var(--cedian-chrome-radius);
 }
 
 /* A block header's action with a label (the terminal's own title, "Test dev server") stays inside
@@ -242,14 +251,14 @@
 /* Keep the view tabs and session commands visually separate. The native toolbar still decides
    which buttons move to its overflow menu when the pane narrows. */
 .monaco-workbench .pane-composite-part:has(> .content .integrated-terminal) > .title > .title-actions {
-	padding-inline-start: 6px;
+	padding-inline-start: calc(var(--cedian-chrome-gap) * 1.5);
 }
 .monaco-workbench .pane-composite-part:has(> .content .integrated-terminal) > .title > .title-actions .actions-container > .action-item:is(
 	.monaco-dropdown-with-primary:has(.codicon-plus),
 	:has(> .codicon-split-horizontal, > .codicon-trash)
 ) {
-	margin-inline-end: 1px;
-	border-radius: 5px;
+	margin-inline-end: calc(var(--cedian-chrome-gap) * .5);
+	border-radius: var(--cedian-chrome-radius);
 	background: var(--cedian-hover);
 }
 .monaco-workbench .pane-composite-part:has(> .content .integrated-terminal) > .title > .title-actions .actions-container > .action-item:is(.switch-terminal, :has(> .single-terminal-tab)) {
@@ -354,8 +363,8 @@
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	width: 30px;
-	height: 30px;
+	width: var(--cedian-chrome-row-height);
+	height: var(--cedian-chrome-row-height);
 	padding: 0;
 	border: 0;
 	border-radius: 999px;
@@ -369,7 +378,6 @@
 .monaco-workbench .cedian-tool-strip-item:focus-visible {
 	background: var(--cedian-accent-fill, var(--vscode-button-background));
 	color: var(--cedian-accent-on, var(--vscode-button-foreground));
-	outline: none;
 }
 
 /* The project tabs (projectTabs.ts) at the start of the title bar's left side, as the prototype's
@@ -384,24 +392,23 @@
 /* Above VS Code's drag region, as its menubar is (z-index 2500): the region is an absolutely placed
    sibling over the whole title bar, so a row without its own layer sits under it and a click on a
    tab drags the window instead. */
-.monaco-workbench .part.titlebar .cedian-project-tabs { position: relative; z-index: 2500; display: flex; align-items: center; gap: 4px; height: 100%; min-width: 0; padding: 0 6px; -webkit-app-region: no-drag; }
+.monaco-workbench .part.titlebar .cedian-project-tabs { position: relative; z-index: 2500; display: flex; align-items: center; gap: var(--cedian-chrome-gap); height: 100%; min-width: 0; padding: 0 6px; -webkit-app-region: no-drag; }
 /* On the Mac VS Code leaves the traffic lights no container of their own (titlebarPart.ts), so the
    row steps past them itself: the 70px VS Code gives them elsewhere. Full screen hides them. */
 .monaco-workbench.mac:not(.web):not(.fullscreen) .part.titlebar .cedian-project-tabs { margin-left: 70px; }
 .cedian-project-tab-list {
-	display: flex; align-items: center; gap: 4px; min-width: 0; height: 100%;
+	display: flex; align-items: center; gap: var(--cedian-chrome-gap); min-width: 0; height: 100%;
 	overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain;
 }
 .cedian-project-tabs .cedian-project-tab {
 	box-sizing: border-box; display: inline-flex; align-items: center; gap: 5px;
-	flex: 0 1 auto; width: 152px; min-width: 112px; height: 30px; padding: 0 7px 0 9px;
-	border: 1px solid transparent; border-radius: 9px; background: transparent; cursor: pointer;
+	flex: 0 1 auto; width: 152px; min-width: 112px; height: var(--cedian-chrome-row-height); padding: 0 8px;
+	border: 1px solid transparent; border-radius: var(--cedian-chrome-radius); background: transparent; cursor: pointer;
 	color: var(--cedian-text-muted, var(--vscode-descriptionForeground)); font: inherit; font-size: 12px;
 	-webkit-app-region: no-drag;
 }
 .cedian-project-tabs .cedian-project-tab:hover { color: var(--cedian-text, var(--vscode-foreground)); background: var(--cedian-hover, var(--vscode-toolbar-hoverBackground)); }
 .cedian-project-tabs .cedian-project-tab.on { border-color: var(--cedian-line, var(--vscode-contrastBorder, transparent)); background: var(--cedian-raised, var(--vscode-toolbar-activeBackground)); color: var(--cedian-text, var(--vscode-foreground)); }
-.cedian-project-tabs .cedian-project-tab:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
 /* Reserve the close target so hover never changes the title width or shifts a neighbor. */
 .cedian-project-tabs .close { flex: none; visibility: hidden; width: 20px; height: 20px; border-radius: 5px; line-height: 20px; text-align: center; font-size: 14px; color: var(--cedian-text-muted, var(--vscode-descriptionForeground)); }
 .cedian-project-tabs .cedian-project-tab.on .close,
@@ -412,12 +419,18 @@
 	transition: background-color 120ms ease-out, color 120ms ease-out;
 }
 .cedian-project-tabs .cedian-project-add {
-	flex: none; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 8px; background: transparent; cursor: pointer;
-	color: var(--cedian-text-muted, var(--vscode-descriptionForeground)); font: inherit; font-size: 16px; line-height: 26px;
+	flex: none; width: var(--cedian-chrome-action-size); height: var(--cedian-chrome-action-size); padding: 0; border: 0; border-radius: var(--cedian-chrome-radius); background: transparent; cursor: pointer;
+	color: var(--cedian-text-muted, var(--vscode-descriptionForeground)); font: inherit; font-size: 16px; line-height: var(--cedian-chrome-action-size);
 	-webkit-app-region: no-drag;
 }
 .cedian-project-tabs .cedian-project-add:hover { color: var(--cedian-text, var(--vscode-foreground)); background: var(--cedian-hover, var(--vscode-toolbar-hoverBackground)); }
-.cedian-project-tabs .cedian-project-add:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+.monaco-workbench .cedian-project-tabs :is(.cedian-project-tab, .cedian-project-add):focus-visible,
+.monaco-workbench .cedian-tool-strip-item:focus-visible,
+.monaco-workbench .part.editor .editor-actions .action-label.codicon:focus-visible,
+.monaco-workbench .pane-composite-part:has(> .content .integrated-terminal) > .title > .title-actions .action-label:focus-visible {
+	outline: 2px solid var(--cedian-chrome-focus);
+	outline-offset: -2px;
+}
 .cedian-project-tabs .name { flex: 1; min-width: 0; font-weight: 500; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cedian-project-tabs .count { flex: none; font-size: 11px; font-weight: 600; line-height: 16px; font-variant-numeric: tabular-nums; }
 .cedian-project-tabs .count.needs { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; text-align: center; background: var(--cedian-accent-fill, var(--vscode-badge-background)); color: var(--cedian-accent-on, var(--vscode-badge-foreground)); }

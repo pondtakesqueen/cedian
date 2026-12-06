@@ -74,6 +74,19 @@ export function projectTabs(current: string | undefined, projects: readonly stri
   return roots.map((root) => ({ root, name: projectName(root), on: root === current, ...counts(threads.get(root) ?? []) }));
 }
 
+/** The picker uses the current project, native recent folders, then the saved tab order. */
+export function projectPickerOrder(tabs: readonly ProjectTab[], recentRoots: readonly string[]): ProjectTab[] {
+  const remaining = new Map(tabs.map(tab => [tab.root, tab]));
+  const order: ProjectTab[] = [];
+  for (const root of [...tabs.filter(tab => tab.on).map(tab => tab.root), ...recentRoots]) {
+    const tab = remaining.get(root);
+    if (!tab) continue;
+    order.push(tab);
+    remaining.delete(root);
+  }
+  return [...order, ...remaining.values()];
+}
+
 /** The tab to show when this window's own tab closes: the one after it, else the one before, else none. */
 export function nextAfterClose(tabs: readonly ProjectTab[], root: string): string | undefined {
   const at = tabs.findIndex((t) => t.root === root);

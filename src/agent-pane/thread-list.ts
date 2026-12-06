@@ -8,6 +8,7 @@ import { icon } from "./icons.js";
 import type { Notice, Request, ThreadInfo } from "../protocol/wire.js";
 import { todoCard } from "./cards.js";
 import { COORDINATOR, coordinatorThread } from "./project-chat.js";
+import { setChildren } from "./render.js";
 import { isBusy, newestFirst } from "./status.js";
 
 export type ThreadGroup = "needs" | "working" | "done";
@@ -106,6 +107,20 @@ export interface ThreadListHost {
   current(): string | undefined;
 }
 
+interface RowView {
+  button: HTMLButtonElement;
+  dot: HTMLElement;
+  title: HTMLElement;
+  note: HTMLElement;
+  meta: HTMLElement;
+}
+
+interface SectionView {
+  element: HTMLElement;
+  heading: HTMLElement;
+  count: HTMLElement;
+}
+
 export class ThreadList {
   readonly root: HTMLElement;
   private threads: ThreadInfo[] = [];
@@ -113,6 +128,8 @@ export class ThreadList {
   private readonly body: HTMLElement;
   private readonly off: () => void;
   private shown?: string;
+  private readonly rows = new Map<string, RowView>();
+  private readonly groups = new Map<ThreadSectionId, SectionView>();
 
   constructor(private readonly doc: Document, wire: Wire<Request, Notice>, private readonly host: ThreadListHost) {
     this.root = el(doc, "div", "cedian-thread-list");
@@ -158,45 +175,91 @@ export class ThreadList {
   /** What the list drew last, so the same list is not drawn again. */
   private drawn = "";
 
-  private render(): void {
+  private row(row: ThreadRow): HTMLButtonElement {
     const d = this.doc;
+    let view = this.rows.get(row.id);
+    if (!view) {
+      const element = button(d, "", () => this.host.open(row.id));
+      const line = el(d, "span", "line");
+      const dot = el(d, "span", "dot");
+      const title = el(d, "span", "title");
+      const note = el(d, "span", "note");
+      const meta = el(d, "span", "meta");
+      const arrow = icon(d, "chevronRight");
+      arrow.classList.add("open-thread");
+      line.append(dot, title, note, arrow);
+      element.append(line, meta);
+      view = { button: element, dot, title, note, meta };
+      this.rows.set(row.id, view);
+    }
+    const selected = row.id === this.shown;
+    view.button.className = `thread-row st-${row.status}${selected ? " on" : ""}`;
+    if (selected) view.button.setAttribute("aria-current", "true");
+    else view.button.removeAttribute("aria-current");
+    view.button.setAttribute("aria-label", [...new Set([row.title, STATUS[row.status], row.note, row.meta])].filter(Boolean).join(", "));
+    view.button.title = row.title;
+    view.dot.className = `dot st-${row.status}`;
+    view.note.className = `note n-${row.status}`;
+    for (const [node, text] of [[view.title, row.title], [view.note, row.note ?? ""], [view.meta, row.meta ?? ""]] as const) {
+      if (node.textContent !== text) node.textContent = text;
+      node.hidden = !text;
+    }
+    return view.button;
+  }
+
+  private section(section: ThreadSection): HTMLElement {
+    let view = this.groups.get(section.group);
+    if (!view) {
+      const d = this.doc;
+      const element = el(d, "section", `group g-${section.group}`);
+      element.setAttribute("role", "group");
+      element.setAttribute("aria-label", section.label);
+      const heading = el(d, "div", "group-head");
+      const count = el(d, "span", "count");
+      heading.append(el(d, "span", "label", section.label));
+      if (section.group === "needs" || section.group === "working") heading.append(count);
+      view = { element, heading, count };
+      this.groups.set(section.group, view);
+    }
+    const count = String(section.rows.length);
+    if (view.count.textContent !== count) view.count.textContent = count;
+    setChildren(view.element, [view.heading, ...section.rows.map(row => this.row(row))]);
+    return view.element;
+  }
+
+  private render(): void {
     this.shown = this.host.current();
-    const sections = threadSections(this.threads, this.search.value, Date.now(), this.host.cwd);
-    // A running thread's list comes again every second or so: draw only when what shows changed,
-    // so the rows under the pointer (and the list's scroll) are left alone.
-    const drawn = JSON.stringify([this.shown, this.search.value.trim() !== "", sections]);
+    const query = this.search.value.trim();
+    const sections = threadSections(this.threads, query, Date.now(), this.host.cwd);
+    // Keep both the focused row and the viewport stable while status notices arrive.
+    const drawn = JSON.stringify([this.shown, !!query, sections]);
     if (drawn === this.drawn) return;
     this.drawn = drawn;
-    if (sections.length === 0) {
-      const empty = el(d, "div", "empty", this.search.value.trim() ? "No thread matches" : "No threads yet. Start one with ");
-      // The action's name stays on one line: it broke inside "New thread" (audit 2026-12-03).
-      if (!this.search.value.trim()) empty.append(el(d, "span", "action", "New thread"));
-      this.body.replaceChildren(empty);
-      return;
+    const focused = this.doc.activeElement?.closest<HTMLButtonElement>(".thread-row");
+    const restoreFocus = focused && this.body.contains(focused);
+    const focusWasVisible = restoreFocus && focused.matches(":focus-visible");
+    const visibleIds = new Set(sections.flatMap(section => section.rows.map(row => row.id)));
+    for (const id of this.rows.keys()) {
+      if (!visibleIds.has(id)) this.rows.delete(id);
     }
-    this.body.replaceChildren(
-      ...sections.map((s) => {
-        const section = el(d, "section", `group g-${s.group}`);
-        section.setAttribute("role", "group");
-        section.setAttribute("aria-label", s.label);
-        const head = el(d, "div", "group-head");
-        head.append(el(d, "span", "label", s.label));
-        if (s.group === "needs" || s.group === "working") head.append(el(d, "span", "count", String(s.rows.length)));
-        section.append(head);
-        for (const r of s.rows) {
-          const row = button(d, "", () => this.host.open(r.id), `thread-row st-${r.status}${r.id === this.shown ? " on" : ""}`);
-          if (r.id === this.shown) row.setAttribute("aria-current", "true");
-          row.setAttribute("aria-label", [...new Set([r.title, STATUS[r.status], r.note, r.meta])].filter(Boolean).join(", "));
-          row.title = r.title;
-          const line = el(d, "span", "line");
-          line.append(el(d, "span", `dot st-${r.status}`), el(d, "span", "title", r.title));
-          if (r.note) line.append(el(d, "span", `note n-${r.status}`, r.note));
-          row.append(line);
-          if (r.meta) row.append(el(d, "span", "meta", r.meta));
-          section.append(row);
-        }
-        return section;
-      }),
-    );
+    const nodes = sections.map(section => this.section(section));
+    if (nodes.length === 0) {
+      const empty = el(this.doc, "div", "empty", query ? "No thread matches" : "No threads yet. Start one with ");
+      if (!query) empty.append(el(this.doc, "span", "action", "New thread"));
+      nodes.push(empty);
+    }
+    setChildren(this.body, nodes);
+    for (const [id, group] of this.groups) {
+      if (!this.body.contains(group.element)) this.groups.delete(id);
+    }
+    // Moving a button to another section can blur it even though it is the same DOM node.
+    if (restoreFocus && this.doc.activeElement !== focused) {
+      (this.body.contains(focused) ? focused : this.search).focus({ preventScroll: true });
+    }
+    if (focusWasVisible && this.body.contains(focused)) {
+      const row = focused.getBoundingClientRect();
+      const view = this.body.getBoundingClientRect();
+      if (row.top < view.top || row.bottom > view.bottom) focused.scrollIntoView({ block: "nearest" });
+    }
   }
 }

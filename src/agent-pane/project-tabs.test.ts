@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ThreadInfo } from "../protocol/wire.js";
-import { cacheText, counts, isScratch, nextAfterClose, tabsFromCache, projectName, projectsOf, projectTabs, withoutProject, withProject } from "./project-tabs.js";
+import { cacheText, counts, isScratch, nextAfterClose, tabsFromCache, projectName, projectPickerOrder, projectsOf, projectTabs, withoutProject, withProject } from "./project-tabs.js";
 
 it("lists saved projects in the launch window before a project has been selected", () => {
   const tabs = projectTabs(undefined, ["/b", "/a"], new Map());
@@ -9,6 +9,16 @@ it("lists saved projects in the launch window before a project has been selected
     { root: "/a", on: false },
   ]);
   expect(tabsFromCache(cacheText(tabs), undefined)).toEqual(tabs);
+});
+
+it("orders saved projects by last visit, then shows the rest in tab order", () => {
+  const tabs = projectTabs("/users/work/app", ["/users/work/app", "/users/demo/app", "/users/other"], new Map());
+  expect(projectPickerOrder(tabs, ["/missing", "/users/other", "/users/other"]).map(({ root }) => root)).toEqual([
+    "/users/work/app",
+    "/users/other",
+    "/users/demo/app",
+  ]);
+  expect(tabs.map(({ root }) => root)).toEqual(["/users/work/app", "/users/demo/app", "/users/other"]);
 });
 
 const thread = (id: string, status: ThreadInfo["status"], extra: Partial<ThreadInfo> = {}): ThreadInfo =>

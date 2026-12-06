@@ -94,7 +94,16 @@ try {
   assert.equal(scroll.scrollbarWidth, "thin", "the transcript uses a compact scrollbar");
   assert.match(scroll.scrollbarColor, /rgba\(0, 0, 0, 0\)$/, "the transcript scrollbar track is transparent");
   assert.equal(scroll.scrollbarGutter, "stable both-edges", "the transcript stays centered over the composer");
-  console.log("launch and recorded agent turn passed");
+  const jump = pane.getByRole("button", { name: "Jump to latest message" });
+  await log.evaluate(node => { node.scrollTop = 0; });
+  await jump.waitFor(ready);
+  await jump.press("Enter");
+  await jump.waitFor({ ...ready, state: "hidden" });
+  await log.evaluate(node => {
+    if (node.scrollHeight - node.scrollTop - node.clientHeight > 2) throw new Error("The transcript did not return to the latest message");
+    if (node.ownerDocument.activeElement !== node) throw new Error("Focus did not return to the transcript");
+  });
+  console.log("launch, recorded agent turn, and jump to latest passed");
 
   await window.keyboard.press("Control+Alt+b");
   const record = window.getByRole("button", { name: "Record preview", exact: true });

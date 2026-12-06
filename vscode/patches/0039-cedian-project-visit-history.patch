@@ -1,0 +1,47 @@
+diff --git a/src/vs/platform/native/electron-main/nativeHostMainService.ts b/src/vs/platform/native/electron-main/nativeHostMainService.ts
+--- a/src/vs/platform/native/electron-main/nativeHostMainService.ts
++++ b/src/vs/platform/native/electron-main/nativeHostMainService.ts
+@@ -40,6 +40,7 @@
+ import { getNativeProjectWindow, isClosingProjectHost, isHostedProjectWindow, startProjectNavigation } from '../../windows/electron-main/cedianProjectWindow.js';
+ import { defaultBrowserWindowOptions, IWindowsMainService, OpenContext } from '../../windows/electron-main/windows.js';
+ import { isSingleFolderWorkspaceIdentifier, isWorkspaceIdentifier, toWorkspaceIdentifier } from '../../workspace/common/workspace.js';
++import { IWorkspacesHistoryMainService } from '../../workspaces/electron-main/workspacesHistoryMainService.js';
+ import { IWorkspacesManagementMainService } from '../../workspaces/electron-main/workspacesManagementMainService.js';
+ import { VSBuffer } from '../../../base/common/buffer.js';
+ import { hasWSLFeatureInstalled } from '../../remote/node/wsl.js';
+@@ -88,6 +89,7 @@
+ 		@ILogService private readonly logService: ILogService,
+ 		@IProductService private readonly productService: IProductService,
+ 		@IThemeMainService private readonly themeMainService: IThemeMainService,
++		@IWorkspacesHistoryMainService private readonly workspacesHistoryMainService: IWorkspacesHistoryMainService,
+ 		@IWorkspacesManagementMainService private readonly workspacesManagementMainService: IWorkspacesManagementMainService,
+ 		@IConfigurationService private readonly configurationService: IConfigurationService,
+ 		@IRequestService private readonly requestService: IRequestService,
+@@ -1226,12 +1228,13 @@
+ 				}
+ 				await this.showProjectWindow(existing, source, opening, scrollLeft);
+ 				this.reportProjectHandoff(existing, clickedAt, opening ? 'cold' : 'warm');
+-				return;
+-			}
+-
+-			const opened = await this.openProjectTabWindow(folder, source);
+-			await this.showProjectWindow(opened, source, true, scrollLeft);
+-			this.reportProjectHandoff(opened, clickedAt, 'cold');
++			} else {
++				const opened = await this.openProjectTabWindow(folder, source);
++				await this.showProjectWindow(opened, source, true, scrollLeft);
++				this.reportProjectHandoff(opened, clickedAt, 'cold');
++			}
++			void this.workspacesHistoryMainService.addRecentlyOpened([{ folderUri: folder }])
++				.catch(error => this.logService.warn('Could not remember the selected project', error));
+ 		});
+ 	}
+ 
+@@ -1324,6 +1327,7 @@
+ 			cli: this.environmentMainService.args,
+ 			forceNewWindow: true,
+ 			openInProjectTab: true,
++			noRecentEntry: true,
+ 			urisToOpen: [{ folderUri: folder }]
+ 		});
+ 		const opened = this.projectTabWindow(folder);
