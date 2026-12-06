@@ -17,14 +17,14 @@ export interface WorkBlock {
  * The blocks the pane draws in `mode`: each finished run's work folded into a `WorkBlock`, the
  * run still going filtered as the mode has it. "All tools" folds nothing.
  */
-export function foldWork(blocks: Block[], mode: ViewMode): (Block | WorkBlock)[] {
+export function foldWork(blocks: Block[], mode: ViewMode, reveal?: Block): (Block | WorkBlock)[] {
   if (mode === "all") return blocks;
   const out: (Block | WorkBlock)[] = [];
   let run: Block[] = [];
   for (const block of blocks) {
     run.push(block);
     if (block.kind === "result") {
-      out.push(...foldRun(run, mode));
+      out.push(...(reveal && run.includes(reveal) ? visibleBlocks(run, mode) : foldRun(run, mode)));
       run = [];
     }
   }

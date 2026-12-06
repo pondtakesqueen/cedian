@@ -46,6 +46,13 @@ export type Notice =
       threads: ThreadInfo[];
     }
   | {
+      error?: string | null;
+      hits: TranscriptHit[];
+      id: string;
+      kind: "transcript_search";
+      partial: boolean;
+    }
+  | {
       cwd: string;
       kind: "preparing";
       step: string;
@@ -1007,6 +1014,16 @@ export type Request =
       op: "threads";
     }
   | {
+      cwd?: string | null;
+      id: string;
+      op: "search_transcripts";
+      query: string;
+    }
+  | {
+      id: string;
+      op: "cancel_transcript_search";
+    }
+  | {
       cwd: string;
       op: "open";
       thread: string;
@@ -1768,6 +1785,19 @@ export interface SessionRef {
 export interface Step {
   state: TodoState;
   text: string;
+}
+/**
+ * A match in the project thread's top-level transcript.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "TranscriptHit".
+ */
+export interface TranscriptHit {
+  block: number;
+  cwd: string;
+  snippet: string;
+  thread: string;
+  title: string;
 }
 /**
  * `ImageRef`

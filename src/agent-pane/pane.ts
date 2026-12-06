@@ -16,7 +16,7 @@ import { branchLine, MORE_LABEL, moreActions, pendingLine, quickAction, type Qui
 import { newPrUi, prBlock, type PrUi } from "./pr-block.js";
 import { firstTab, prListCard, type PrListTab } from "./pr-list.js";
 import { filterOf, issuesCard, issueTask, newIssuesUi, type IssuesUi } from "./issues.js";
-import { items, withRuns, type Item, type RunMark } from "./items.js";
+import { items, shownText, withRuns, type Item, type RunMark } from "./items.js";
 import { ItemsView, type ReadingPlace, setChildren } from "./render.js";
 import { NEAR_BOTTOM, watchLogResize } from "./stick.js";
 import { icon, type IconName } from "./icons.js";
@@ -32,6 +32,13 @@ import { approveApp, chosenModel, chosenPermission, desktopOf, type Desktop } fr
 import { nextViewMode, VIEW_MODES, viewModeOf, withoutTriage, type ViewMode } from "./view-modes.js";
 import { foldWork } from "./work.js";
 import type { Block } from "./block.js";
+
+/** A position in a thread's top-level wire blocks returned by saved-history search. */
+export interface TranscriptSearchTarget {
+  thread: string;
+  block: number;
+  query: string;
+}
 
 /** The thread a side chat is copied from: its id, its title, and the folder it works in. */
 export interface SideSource {
@@ -254,6 +261,9 @@ export class AgentPane {
   private floatingHeader?: HTMLElement;
   private readonly log: HTMLElement;
   private readonly jumpToLatest: HTMLButtonElement;
+  private transcriptTarget?: TranscriptSearchTarget;
+  private expandedSearchBlock?: Block;
+  private transcriptSearchMiss = false;
   private itemsView: ItemsView;
   /** The thread `itemsView` holds, so another thread starts from nothing drawn. */
   private drawnThread?: string;
@@ -511,6 +521,13 @@ export class AgentPane {
     this.wire.request({ op: "review", cwd: this.cwd, thread: id });
     this.render();
     this.followRepository();
+  }
+
+  revealTranscriptSearch(target: TranscriptSearchTarget): void {
+    if (target.thread !== this.state.thread) this.openThread(target.thread);
+    this.transcriptTarget = target;
+    this.transcriptSearchMiss = false;
+    this.render();
   }
 
   /** The project chat (⌘0): the coordinator's thread, or a new one started from the composer. */
@@ -894,6 +911,9 @@ export class AgentPane {
   }
 
   private leave(): void {
+    this.transcriptTarget = undefined;
+    this.expandedSearchBlock = undefined;
+    this.transcriptSearchMiss = false;
     // A question still open goes with the thread; its words go back to the composer.
     this.answerCold("cancel");
     // An edit or a rewind asked about belongs to the thread it was on.
@@ -1478,6 +1498,7 @@ export class AgentPane {
     const d = this.doc;
     const parts: HTMLElement[] = [];
     let restoreIndex: number | undefined;
+    let searchIndex: number | undefined;
     if (this.drawnThread !== this.state.thread) {
       // Where the person was reading in the thread they leave, and where to take them back to in
       // the one they open: a thread left mid-way opened again at its end (UI review 2026-12-03).
@@ -1519,9 +1540,27 @@ export class AgentPane {
         parts.push(starters);
       }
     } else {
-      const items = this.shownItems();
+      const target = this.state.caught ? this.transcriptTarget : undefined;
+      if (target) {
+        this.transcriptTarget = undefined;
+        const raw = this.state.view.blocks as Block[];
+        const found = raw[target.block];
+        const normalize = (text: string) => text.trim().replace(/\s+/gu, " ").toLowerCase();
+        const text = found?.kind === "user" ? shownText(found.text) : found?.kind === "text" ? found.text : undefined;
+        this.expandedSearchBlock = target.thread === this.state.thread && found && text !== undefined
+          && normalize(text).includes(normalize(target.query)) && withoutTriage(raw).includes(found) ? found : undefined;
+        this.transcriptSearchMiss = !this.expandedSearchBlock;
+        this.itemsView.root.querySelector("[data-transcript-search-hit]")?.removeAttribute("data-transcript-search-hit");
+      }
+      const items = this.shownItems(target ? (block, row) => {
+        if (block === this.expandedSearchBlock) searchIndex = row;
+      } : undefined);
+      if (searchIndex !== undefined) this.itemsView.showSearchResult(items, searchIndex);
       const anchor = this.floatedPlace ?? this.placeTo?.anchor;
       if (this.state.caught && anchor) restoreIndex = this.itemsView.showPlace(items, anchor);
+      if (this.transcriptSearchMiss) {
+        parts.push(el(d, "div", "small transcript-search-miss", "The original message has changed. Search again for an updated result."));
+      }
       parts.push(this.itemsView.update(items));
       if (!this.state.caught) parts.push(el(d, "div", "small loading", "Loading thread…"));
     }
@@ -1545,7 +1584,12 @@ export class AgentPane {
     if (this.rewinding && this.rewinding.thread === this.state.thread) parts.push(this.rewindCard(this.rewinding));
     if (this.state.error) parts.push(el(d, "div", "error bad", this.state.error));
     setChildren(this.log, parts);
-    if (this.floatedPlace && this.state.caught && this.log.clientHeight > 0) {
+    if (searchIndex !== undefined) {
+      this.itemsView.revealSearchResult(this.log, searchIndex);
+      this.log.focus({ preventScroll: true });
+      this.floatedPlace = undefined;
+      this.placeTo = undefined;
+    } else if (this.floatedPlace && this.state.caught && this.log.clientHeight > 0) {
       if (restoreIndex !== undefined) this.itemsView.restorePlace(this.log, this.floatedPlace, restoreIndex);
       this.floatedPlace = undefined;
       this.placeTo = undefined;
@@ -1754,8 +1798,8 @@ export class AgentPane {
   }
 
   /** The thread's items as drawn, its messages that started a run marked for Edit and Rewind. */
-  private shownItems(): Item[] {
-    const list = items(foldWork(withoutTriage(this.state.view.blocks as Block[]), this.viewMode));
+  private shownItems(locate?: (block: Block, row: number) => void): Item[] {
+    const list = items(foldWork(withoutTriage(this.state.view.blocks as Block[]), this.viewMode, this.expandedSearchBlock), locate);
     const marked = withRuns(list, this.rewritable() ? (this.state.info?.runs ?? []) : []);
     this.marks = new Map(marked.flatMap((i): [number, RunMark][] => (i.k === "user" && i.run ? [[i.run.n, i.run]] : [])));
     return marked;

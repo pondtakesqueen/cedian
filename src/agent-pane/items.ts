@@ -87,7 +87,7 @@ export function withRuns(list: Item[], runs: readonly { id: string; prompt: stri
   });
 }
 
-export function items(blocks: (Block | WorkBlock)[]): Item[] {
+export function items(blocks: (Block | WorkBlock)[], locate?: (block: Block, row: number) => void): Item[] {
   const out: Item[] = [];
   // The session the thread is on. A run that starts a session of the same role and model says
   // nothing new: the divider marks a handoff mid-run or another role or model, not every turn
@@ -112,6 +112,7 @@ export function items(blocks: (Block | WorkBlock)[]): Item[] {
         between = false;
         break;
       case "user":
+        locate?.(block, out.length);
         out.push({ k: "user", text: shownText(block.text), images: block.images.length });
         break;
       case "thinking":
@@ -123,6 +124,7 @@ export function items(blocks: (Block | WorkBlock)[]): Item[] {
         });
         break;
       case "text":
+        locate?.(block, out.length);
         out.push({ k: "answer", text: block.text, streaming: block.streaming });
         break;
       case "tool": {

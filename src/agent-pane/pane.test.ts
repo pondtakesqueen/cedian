@@ -53,6 +53,52 @@ describe("agent pane", () => {
     pane.dispose();
   });
 
+  it("opens the exact transcript search result when an earlier answer has the same text", () => {
+    const { pane, emit } = setup();
+    pane.revealTranscriptSearch({ thread: "t-1", block: 2, query: "duplicate" });
+    emit({ kind: "blocks", thread: "t-1", from: 0, run_cost: 0, blocks: [
+      { kind: "text", text: "Duplicate match", streaming: false },
+      { kind: "thinking", text: "hidden", streaming: false, ms: null },
+      { kind: "text", text: "Duplicate match", streaming: false },
+    ] });
+    emit({ kind: "caught", thread: "t-1" });
+    const matches = [...pane.root.querySelectorAll(".ans")];
+    expect(matches).toHaveLength(2);
+    expect(pane.root.querySelector("[data-transcript-search-hit]")).toBe(matches[1]);
+    pane.dispose();
+  });
+
+  it("reveals an old answer inside collapsed work without changing the view mode", () => {
+    const { pane, emit } = setup();
+    pane.openThread("t-1");
+    emit({ kind: "blocks", thread: "t-1", from: 0, run_cost: 0, blocks: [
+      { kind: "user", text: "Investigate", images: [] },
+      { kind: "thinking", text: "hidden", streaming: false, ms: null },
+      { kind: "text", text: "Historical result", streaming: false },
+      { kind: "text", text: "Final result", streaming: false },
+      { kind: "result", subtype: "success", text: "Final result", cost_usd: 0, turns: 1, wall_ms: 2000, evidence: null },
+      ...Array.from({ length: 300 }, (_, index) => ({ kind: "text" as const, text: String(index), streaming: false })),
+    ] });
+    emit({ kind: "caught", thread: "t-1" });
+    expect(pane.root.textContent).not.toContain("Historical result");
+    pane.revealTranscriptSearch({ thread: "t-1", block: 2, query: "historical result" });
+    expect(pane.root.querySelector("[data-transcript-search-hit]")?.textContent).toContain("Historical result");
+    expect(pane.root.querySelector(".think")).toBeNull();
+    pane.dispose();
+  });
+
+  it("explains a stale transcript hit instead of jumping to another matching answer", () => {
+    const { pane, emit } = setup();
+    pane.revealTranscriptSearch({ thread: "t-1", block: 3, query: "duplicate" });
+    emit({ kind: "blocks", thread: "t-1", from: 0, run_cost: 0, blocks: [
+      { kind: "text", text: "Duplicate match", streaming: false },
+    ] });
+    emit({ kind: "caught", thread: "t-1" });
+    expect(pane.root.querySelector("[data-transcript-search-hit]")).toBeNull();
+    expect(pane.root.textContent).toContain("The original message has changed");
+    pane.dispose();
+  });
+
   it("renders saved preview evidence and reopens its local page", () => {
     const opened: string[] = [];
     const { pane, emit, last } = setup({ openPreview: url => opened.push(url) });

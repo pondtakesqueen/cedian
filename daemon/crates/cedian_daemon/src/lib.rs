@@ -38,6 +38,7 @@ mod server;
 mod shell_env;
 mod thread_store;
 mod thread_watch;
+mod transcript_search;
 mod web_push;
 mod worktree;
 

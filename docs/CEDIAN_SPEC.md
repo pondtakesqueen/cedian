@@ -731,7 +731,7 @@ The agent pane in a phone's browser, so the owner can follow threads, answer the
 | Shortcut | Action |
 |----------|--------|
 | `Cmd+0` | Project chat (the coordinator; phase C) |
-| `Cmd+T` | Search threads: the project chat, then threads by title, state and task, archived last (phase C; `Cmd+K` is the inline edit) |
+| `Cmd+T` | Search threads and saved messages across open or registered projects (phase C; `Cmd+K` is the inline edit) |
 | `Cmd+N` | New session |
 | `Cmd+W` | Close session |
 | `Ctrl+Tab` | Next/previous session |
@@ -857,6 +857,7 @@ The agent pane in a phone's browser, so the owner can follow threads, answer the
 - **Keyboard shortcuts**: layer Cedian on top of VS Code defaults; Cedian wins on conflict; user overrides via desktop.keymap. Shortcuts match the key pressed, not the character the input source types (`keyboard.dispatch: keyCode`), so Cmd+, Cmd+. Cmd+; work with the Thai layout on (audit 2026-12-03).
 - **Side chat (Cmd+;)**: floating agent block (PiP) using cedia fork; discarded on close.
 - **Workbench navigation**: Cedian: Switch Project is available from the command palette and the project strip's + menu. It shows the current project first, then saved projects in native recent-folder order, and matches their names and paths. Open Folder uses the same folder dialog as the project strip. Status updates keep existing Threads buttons and repair focus if a button moves to another section. The project strip, Threads, and title actions share control spacing and a visible keyboard focus ring.
+- **Saved conversation search**: Cmd+T still matches the current project's thread titles, states and tasks. At two characters it also searches saved user messages and answers across registered projects on the local daemon. Message results show the thread, project path and a snippet. Picking a result switches to its project in the same native window and reveals the matching block, including an earlier answer in collapsed work. The search skips tool output, internal thinking and routing, and discarded runs. It cancels stale queries and tells the user when its scan hits a limit.
 - **Reading the transcript**: When the reader scrolls away from the latest message, Jump to latest returns to the end and resumes following new output. The button sits above the composer and returns keyboard focus to the transcript when it disappears.
 - **Float Thread**: the floating header holds the thread picker, status and window controls in one row. Its composer starts at one line and grows with the draft up to five lines. The floating pane opens at the same reading paragraph when a thread was scrolled up, including when its text wraps differently. A thread floated from the bottom continues following new output.
 - **Workbench status and actions**: Threads use quiet completed indicators and label waiting, failed, interrupted, queued, and working states. A successful run with no changes or checks can show a single summary with expandable run details. Terminal session actions are visually grouped apart from view tabs and panel actions, using the native toolbar and its overflow menu.

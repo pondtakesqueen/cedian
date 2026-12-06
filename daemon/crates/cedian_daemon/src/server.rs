@@ -138,7 +138,9 @@ fn client(
             if let Some(recorder) = &out
                 && !matches!(
                     notice,
-                    Notice::ComposerDraft { .. } | Notice::PreviewEvidence { .. }
+                    Notice::ComposerDraft { .. }
+                        | Notice::PreviewEvidence { .. }
+                        | Notice::TranscriptSearch { .. }
                 )
             {
                 recorder.notice(id, &notice);
@@ -159,6 +161,8 @@ fn client(
                         Request::LoadDraft { .. }
                             | Request::SaveDraft { .. }
                             | Request::RecordPreview { .. }
+                            | Request::SearchTranscripts { .. }
+                            | Request::CancelTranscriptSearch { .. }
                     )
                 {
                     recorder.request(id, &request);
