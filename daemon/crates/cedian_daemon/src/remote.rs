@@ -596,7 +596,9 @@ fn window(
                 Ok(
                     Request::LoadDraft { .. }
                     | Request::SaveDraft { .. }
-                    | Request::RecordPreview { .. },
+                    | Request::RecordPreview { .. }
+                    | Request::SearchTranscripts { .. }
+                    | Request::CancelTranscriptSearch { .. },
                 ) => {}
                 Ok(request) => {
                     if let Some(recorder) = &recorder {

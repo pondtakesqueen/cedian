@@ -45,6 +45,7 @@ import { CedianDropTarget } from './dropTarget.js';
 import { CedianBlockStretch } from './blockStretch.js';
 import { CedianBlockTitle } from './blockTitle.js';
 import { CedianProjectTabs } from './projectTabs.js';
+import { searchThreads } from './transcriptSearch.js';
 import { CedianCurtain } from './curtain.js';
 import { CedianLaunchTiming } from './launchTiming.js';
 import { TOOL_PICKS } from './blocks/places.js';
@@ -485,21 +486,6 @@ async function withPane(accessor: ServicesAccessor, act: (pane: AgentPane) => vo
 	if (CedianPanes.current) {
 		act(CedianPanes.current);
 	}
-}
-
-/** The thread search: a quick pick over the project chat and the threads, by title, state and task. */
-async function searchThreads(accessor: ServicesAccessor): Promise<void> {
-	const quick = accessor.get(IQuickInputService);
-	await withPane(accessor, async pane => {
-		const picked = await quick.pick(pane.searchItems(), {
-			placeHolder: localize('cedian.searchThreads', "Search threads"),
-			matchOnDescription: true,
-			matchOnDetail: true,
-		});
-		if (picked) {
-			pane.pick(picked.id);
-		}
-	});
 }
 
 const COMMANDS: Record<string, (accessor: ServicesAccessor) => unknown> = {

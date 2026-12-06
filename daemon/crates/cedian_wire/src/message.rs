@@ -38,6 +38,17 @@ pub struct PreviewEvidence {
     pub screenshot: String,
 }
 
+/// A match in the project thread's top-level transcript.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TranscriptHit {
+    pub cwd: PathBuf,
+    pub thread: String,
+    pub title: String,
+    pub snippet: String,
+    pub block: usize,
+}
+
 /// From the window to the daemon.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
@@ -58,6 +69,15 @@ pub enum Request {
     /// The project's threads, answered with `Notice::Threads`, and again whenever one changes.
     Threads {
         cwd: PathBuf,
+    },
+    /// Search the saved conversation history in the registered projects.
+    SearchTranscripts {
+        id: String,
+        query: String,
+        cwd: Option<PathBuf>,
+    },
+    CancelTranscriptSearch {
+        id: String,
     },
     /// A thread's history so far, then its lines as they arrive.
     Open {
@@ -598,6 +618,12 @@ pub enum Notice {
     Threads {
         cwd: PathBuf,
         threads: Vec<ThreadInfo>,
+    },
+    TranscriptSearch {
+        id: String,
+        hits: Vec<TranscriptHit>,
+        partial: bool,
+        error: Option<String>,
     },
     /// A step before a new thread's run starts, such as creating its worktree.
     Preparing {

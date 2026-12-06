@@ -641,3 +641,10 @@
 .cedian-agent-pane .preview-evidence summary { width: fit-content; cursor: pointer; }
 .cedian-agent-pane .preview-evidence img { display: block; max-width: 100%; height: auto; margin-top: 6px; border-radius: 8px; }
 .cedian-agent-pane .preview-evidence .row { flex-wrap: wrap; }
+
+.cedian-agent-pane [data-transcript-search-hit] {
+  outline: 2px solid var(--cedian-chrome-focus, var(--cedian-accent));
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+.cedian-agent-pane .transcript-search-miss { padding-inline: var(--cedian-chat-column-inset); }

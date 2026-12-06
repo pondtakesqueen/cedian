@@ -156,6 +156,18 @@ export class ItemsView {
       - (anchor ? place.offset : place.itemOffset);
   }
 
+  showSearchResult(items: Item[], index: number): void {
+    this.shown = Math.max(this.shown, items.length - Math.max(0, index - ItemsView.TAIL));
+  }
+
+  revealSearchResult(log: HTMLElement, index: number): void {
+    const row = this.drawn[index];
+    if (!row) return;
+    this.root.querySelector("[data-transcript-search-hit]")?.removeAttribute("data-transcript-search-hit");
+    row.node.setAttribute("data-transcript-search-hit", "");
+    this.restorePlace(log, { index, item: row.item, childPath: [], offset: 16, itemOffset: 16 }, index);
+  }
+
   /** Draws the next step of earlier items, keeping what is on screen where it was; false when all are drawn. */
   earlier(): boolean {
     if (this.hidden === 0) return false;

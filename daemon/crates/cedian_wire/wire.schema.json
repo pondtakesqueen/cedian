@@ -2710,6 +2710,42 @@
         },
         {
           "additionalProperties": false,
+          "properties": {
+            "error": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "hits": {
+              "items": {
+                "$ref": "#/definitions/TranscriptHit"
+              },
+              "type": "array"
+            },
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "transcript_search"
+              ],
+              "type": "string"
+            },
+            "partial": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "hits",
+            "id",
+            "kind",
+            "partial"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "A step before a new thread's run starts, such as creating its worktree.",
           "properties": {
             "cwd": {
@@ -4922,6 +4958,55 @@
           },
           "required": [
             "cwd",
+            "op"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Search the saved conversation history in the registered projects.",
+          "properties": {
+            "cwd": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "type": "string"
+            },
+            "op": {
+              "enum": [
+                "search_transcripts"
+              ],
+              "type": "string"
+            },
+            "query": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "op",
+            "query"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "op": {
+              "enum": [
+                "cancel_transcript_search"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
             "op"
           ],
           "type": "object"
@@ -7481,6 +7566,37 @@
           ]
         }
       },
+      "type": "object"
+    },
+    "TranscriptHit": {
+      "additionalProperties": false,
+      "description": "A match in the project thread's top-level transcript.",
+      "properties": {
+        "block": {
+          "format": "uint",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "cwd": {
+          "type": "string"
+        },
+        "snippet": {
+          "type": "string"
+        },
+        "thread": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "block",
+        "cwd",
+        "snippet",
+        "thread",
+        "title"
+      ],
       "type": "object"
     },
     "TurnFile": {
