@@ -4,13 +4,14 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { repo } from "./gate-c-faux.mjs";
 
 const [app, ...args] = process.argv.slice(2);
 const screenshots = args.find(arg => !arg.startsWith("--"));
 const tabs = args.includes("--tabs");
 const before = args.includes("--before");
+const failureScreenshot = process.env.CEDIAN_SMOKE_FAILURE_SCREENSHOT;
 assert(app, "pass the path to Cedian.app");
 if (screenshots) mkdirSync(screenshots, { recursive: true });
 const scratch = realpathSync(mkdtempSync("/tmp/cdr-"));
@@ -23,14 +24,28 @@ const thread = {
   id: "review-fixture", title: "Review fixture", task: "Review the updated files", status: "done",
   state: "done", updated_at: "2026-12-01T10:00:00Z", archived: false, messages: [], pending: [], sessions: [],
 };
+const testNavigation = tabs && !before;
+const firstChange = testNavigation ? "TOP+" : "new note";
+const secondChange = "END+";
 const changed = [
   ["README.md", "# before", "# after"],
-  ["notes.txt", "old note", "new note"],
+  ["notes.txt", "old note", firstChange],
 ].map(([path, oldLine, newLine], index) => {
-  writeFileSync(join(folder, path), newLine + "\n");
+  const fileLines = [newLine];
+  const hunks = [{ id: String(index), header: "@@ -1 +1 @@", lines: ["-" + oldLine, "+" + newLine], new_start: 1, state: "pending" }];
+  if (testNavigation && path === "notes.txt") {
+    const lastLine = 121;
+    for (let line = 2; line < lastLine; line++) fileLines.push(`line ${line}`);
+    fileLines.push(secondChange);
+    hunks.push({
+      id: "notes-tail", header: `@@ -${lastLine} +${lastLine} @@`,
+      lines: ["-old tail", "+" + secondChange], new_start: lastLine, state: "pending",
+    });
+  }
+  writeFileSync(join(folder, path), fileLines.join("\n") + "\n");
   return {
-    path, added: 1, removed: 1, binary: false,
-    hunks: [{ id: String(index), path, header: "@@ -1 +1 @@", lines: ["-" + oldLine, "+" + newLine], new_start: 1, state: "pending" }],
+    path, added: hunks.length, removed: hunks.length, binary: false,
+    hunks: hunks.map(hunk => ({ ...hunk, path })),
   };
 });
 const finalParagraph = "Both files are ready to review.";
@@ -98,9 +113,15 @@ Object.assign(process.env, { CEDIA_HOME: home, CEDIAN_STATE_DIR: scratch, CEDIAN
 const { launch } = await import("./app.mjs");
 
 let electron;
+let window;
 try {
-  const { electronApp, window } = await launch(app, { "workbench.editor.openSideBySideDirection": "right" }, { user: join(scratch, "user"), folder });
+  const launched = await launch(app, {
+    "workbench.editor.openSideBySideDirection": "right",
+    "diffEditor.hideUnchangedRegions.enabled": false,
+  }, { user: join(scratch, "user"), folder });
+  const { electronApp } = launched;
   electron = electronApp;
+  window = launched.window;
   const wait = { timeout: 15_000 };
   const agent = window.locator(".cedian-agent-pane.live:visible");
   const card = agent.locator(".card.review");
@@ -150,6 +171,7 @@ try {
         assert(await readme.evaluate(receivesClick), `at ${width}px the inactive tab is also clickable in place`);
         const group = window.locator(".editor-group-container").filter({ has: notes });
         const overflow = group.locator(".editor-actions .codicon-toolbar-more");
+        const primaryNextChange = group.locator(".editor-actions .codicon-diff-editor-next-change");
         const notesClose = notes.locator(".tab-actions .codicon-close-small");
         const readmeClose = readme.locator(".tab-actions .codicon-close-small");
         assert(await overflow.evaluate(receivesClick, true), `at ${width}px Explorer does not clip the diff overflow`);
@@ -158,9 +180,29 @@ try {
           const label = close.closest(".tab").querySelector(".tab-label");
           return label.getBoundingClientRect().right <= close.getBoundingClientRect().left;
         }), `at ${width}px the tab label ends before its close button`);
+        const waitForDiffLocation = (visibleText, hiddenText) => window.waitForFunction(({ visibleText, hiddenText }) => {
+          const editor = document.querySelector(".editor-group-container.active .monaco-diff-editor .editor.modified");
+          const viewport = editor?.querySelector(".monaco-scrollable-element.editor-scrollable")?.getBoundingClientRect();
+          if (!viewport || viewport.height === 0) return false;
+          const visible = [...editor.querySelectorAll(".view-line")].filter(el => {
+            const line = el.getBoundingClientRect();
+            return line.top >= viewport.top && line.bottom <= viewport.bottom;
+          }).map(el => el.textContent.replaceAll("\u00a0", " ").trim());
+          return visible.includes(visibleText) && !visible.includes(hiddenText);
+        }, { visibleText, hiddenText }, wait);
+        await primaryNextChange.waitFor({ ...wait, state: "hidden" });
+        await waitForDiffLocation(firstChange, secondChange);
         await overflow.click(wait);
-        await window.getByRole("menu").getByText("Next Change", { exact: true }).waitFor(wait);
-        await window.keyboard.press("Escape");
+        await window.getByRole("menu").getByText("Next Change", { exact: true }).click(wait);
+        await waitForDiffLocation(secondChange, firstChange);
+
+        await resize(1440);
+        await primaryNextChange.waitFor(wait);
+        assert(await primaryNextChange.evaluate(receivesClick), "the restored toolbar receives clicks");
+        await tab("notes.txt (review)").waitFor(wait);
+        await resize(width);
+        await primaryNextChange.waitFor({ ...wait, state: "hidden" });
+        await tab("notes.txt (review)").waitFor(wait);
         await readme.click(wait);
         await tab("README.md (review)").waitFor(wait);
         assert(await readmeClose.evaluate(receivesClick, true), `at ${width}px the other tab's close button fits after switching`);
@@ -171,7 +213,7 @@ try {
         await tab("README.md (review)").waitFor(wait);
         await readmeClose.click(wait);
         await readme.waitFor({ ...wait, state: "hidden" });
-        console.log(`${width}px with Explorer: clicked both tabs, closed each with its X, and found Next Change in the overflow menu`);
+        console.log(`${width}px with Explorer: Next Change revealed the second hunk, resizing restored the toolbar without changing the tab, and both tabs could switch and close`);
       } else {
         for (const fileTab of [notes, readme]) {
           if (!await fileTab.count()) continue;
@@ -242,6 +284,17 @@ try {
       console.log(`${width}px: ${keyboard ? "keyboard" : "mouse"} opened the diffs for both files and returned to the same paragraph`);
     }
   }
+} catch (error) {
+  if (window && failureScreenshot) {
+    try {
+      mkdirSync(dirname(failureScreenshot), { recursive: true });
+      await window.screenshot({ path: failureScreenshot, timeout: 5_000 });
+      console.error(`Saved failure screenshot to ${failureScreenshot}`);
+    } catch (captureError) {
+      console.error("Could not capture the failure screenshot:", captureError);
+    }
+  }
+  throw error;
 } finally {
   try {
     await electron?.close();

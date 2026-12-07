@@ -59,10 +59,21 @@ jobs:
           [[ "$arch" != "x86_64" ]] || arch=x64
           node test/smoke/packaged-offline.mjs "$RUNNER_TEMP/cedian-smoke/VSCode-darwin-$arch/Cedian.app"
       - name: Test narrow diff tabs with Explorer open
+        id: diff-tabs
+        env:
+          CEDIAN_SMOKE_FAILURE_SCREENSHOT: ${{ runner.temp }}/cedian-smoke/failures/diff-tabs.png
         run: |
           arch="$(uname -m)"
           [[ "$arch" != "x86_64" ]] || arch=x64
           node test/smoke/transcript-review.mjs "$RUNNER_TEMP/cedian-smoke/VSCode-darwin-$arch/Cedian.app" --tabs
+      - name: Upload diff tab failure screenshot
+        if: failure() && steps.diff-tabs.outcome == 'failure'
+        uses: actions/upload-artifact@v7
+        with:
+          name: diff-tabs-failure
+          path: ${{ runner.temp }}/cedian-smoke/failures/diff-tabs.png
+          if-no-files-found: warn
+          retention-days: 7
 
   license:
     runs-on: ubuntu-latest
