@@ -130,7 +130,7 @@ try {
   if (tabs) {
     for (const width of [980, 800]) {
       await resize(width);
-      await window.locator(".part.auxiliarybar:visible").getByText("Explorer", { exact: true }).first().waitFor(wait);
+      await window.locator(".part.auxiliarybar:visible").getByText("notes.txt", { exact: true }).first().waitFor(wait);
       const readme = window.getByRole("tab", { name: /README.md \(review\)/ });
       const notes = window.getByRole("tab", { name: /notes.txt \(review\)/ });
       for (const path of ["README.md", "notes.txt"]) {
