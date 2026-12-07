@@ -58,6 +58,11 @@ jobs:
           arch="$(uname -m)"
           [[ "$arch" != "x86_64" ]] || arch=x64
           node test/smoke/packaged-offline.mjs "$RUNNER_TEMP/cedian-smoke/VSCode-darwin-$arch/Cedian.app"
+      - name: Test narrow diff tabs with Explorer open
+        run: |
+          arch="$(uname -m)"
+          [[ "$arch" != "x86_64" ]] || arch=x64
+          node test/smoke/transcript-review.mjs "$RUNNER_TEMP/cedian-smoke/VSCode-darwin-$arch/Cedian.app" --tabs
 
   license:
     runs-on: ubuntu-latest
