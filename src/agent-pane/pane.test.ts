@@ -386,6 +386,56 @@ describe("agent pane", () => {
     expect(pane.root.textContent).toContain("Not archived: this worktree has uncommitted changes (a, b, c and 1 more)");
   });
 
+  it("puts one review action next to the file count directly after the answer", () => {
+    const { pane, emit, opened } = setup();
+    emit({ kind: "threads", cwd: "/r", threads: [info({})] });
+    pane.openThread("t-1");
+    emit({ kind: "blocks", thread: "t-1", from: 0, run_cost: 0, blocks: [
+      { kind: "text", text: "Updated the two files.", streaming: false },
+    ] });
+    emit({ kind: "caught", thread: "t-1" });
+    const files = ["README.md", "src/a.ts"].map(path => ({ path, added: 1, removed: 0, binary: false, hunks: [] }));
+    emit({ kind: "turn", thread: "t-1", files });
+    emit({ kind: "review", thread: "t-1", review: { files } });
+    const review = pane.root.querySelector<HTMLElement>(".card.review")!;
+    expect(pane.root.querySelector(".ans")?.closest(".conv")?.nextElementSibling).toBe(review);
+    expect(review.querySelector(".edited")?.textContent).toContain("2 files changed");
+    expect(buttons(review, "Review changes")).toHaveLength(1);
+    expect(buttons(pane.root.querySelector<HTMLElement>(".card.turn")!, "Review")).toEqual([]);
+    buttons(review, "Review changes")[0]!.click();
+    buttons(review, "src/a.ts")[0]!.click();
+    expect(opened).toEqual(["t-1:*", "t-1:src/a.ts"]);
+    pane.dispose();
+  });
+
+  it("keeps the no-changes disclosure for a completed answer with no files", () => {
+    const { pane, emit } = setup();
+    emit({ kind: "threads", cwd: "/r", threads: [info({})] });
+    pane.openThread("t-1");
+    emit({ kind: "blocks", thread: "t-1", from: 0, run_cost: 0, blocks: [
+      { kind: "text", text: "Nothing to edit.", streaming: false },
+      { kind: "result", subtype: "success", text: "Nothing to edit.", cost_usd: 0, turns: 1, wall_ms: 100, evidence: null },
+    ] });
+    emit({ kind: "caught", thread: "t-1" });
+    emit({ kind: "review", thread: "t-1", review: { files: [] } });
+    expect(pane.root.querySelector(".receipt summary")?.textContent).toBe("No changes");
+    expect(buttons(pane.root, "Review changes")).toEqual([]);
+    pane.dispose();
+  });
+
+  it("lists binary-only changes without offering an empty text diff", () => {
+    const { pane, emit } = setup();
+    emit({ kind: "threads", cwd: "/r", threads: [info({})] });
+    pane.openThread("t-1");
+    emit({ kind: "review", thread: "t-1", review: { files: [{ path: "asset.png", added: 0, removed: 0, binary: true, hunks: [] }] } });
+    const review = pane.root.querySelector<HTMLElement>(".card.review")!;
+    expect(review.textContent).toContain("1 file changed");
+    expect(review.textContent).toContain("Binary file");
+    expect(buttons(review, "asset.png")).toEqual([]);
+    expect(buttons(review, "Review changes")).toEqual([]);
+    pane.dispose();
+  });
+
   it("says inline which hunks were changed since the agent wrote them", () => {
     const { pane, emit } = setup();
     emit({ kind: "threads", cwd: "/r", threads: [info({})] });
@@ -500,7 +550,7 @@ describe("agent pane", () => {
 
     const merged = { number: 7, url: "u", title: "Fix it", body: "", state: "merged", draft: false, author: "x", mine: true, head: "h", base: "main", additions: 1, deletions: 0, commits: 1, changed_files: 1, conflict: false, behind: false, review_decision: null, reviewers: [], labels: [], closes: [], checks: [], comments: [], threads: [], history: [], auto_merge: null };
     emit({ kind: "pr_view", thread: "t-1", view: { Ok: { ...merged, merged_checkout: true } } } as Notice);
-    expect(buttons(pane.root, "Open diff")).toHaveLength(1);
+    expect(buttons(pane.root, "Review changes")).toHaveLength(1);
     for (const action of ["Undo", "Redo", "Accept all", "Accept", "Reject"]) {
       expect(buttons(pane.root, action)).toHaveLength(0);
     }

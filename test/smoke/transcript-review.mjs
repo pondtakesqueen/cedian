@@ -1,0 +1,188 @@
+#!/usr/bin/env node
+// Offline native smoke for the path from a completed answer to its file diffs.
+// Usage: node test/smoke/transcript-review.mjs <Cedian.app> [screenshots]
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { join } from "node:path";
+import { repo } from "./gate-c-faux.mjs";
+
+const [app, screenshots] = process.argv.slice(2);
+assert(app, "pass the path to Cedian.app");
+if (screenshots) mkdirSync(screenshots, { recursive: true });
+const scratch = realpathSync(mkdtempSync("/tmp/cdr-"));
+const folder = repo(scratch, "fixture");
+const home = join(scratch, "home");
+mkdirSync(home);
+const daemon = realpathSync(join(app, "Contents/MacOS/cedian-daemon"));
+const build = { exe: daemon, modified: Math.floor(statSync(daemon).mtimeMs / 1000) };
+const thread = {
+  id: "review-fixture", title: "Review fixture", task: "Review the updated files", status: "done",
+  state: "done", updated_at: "2026-12-01T10:00:00Z", archived: false, messages: [], pending: [], sessions: [],
+};
+const changed = [
+  ["README.md", "# before", "# after"],
+  ["notes.txt", "old note", "new note"],
+].map(([path, oldLine, newLine], index) => {
+  writeFileSync(join(folder, path), newLine + "\n");
+  return {
+    path, added: 1, removed: 1, binary: false,
+    hunks: [{ id: String(index), path, header: "@@ -1 +1 @@", lines: ["-" + oldLine, "+" + newLine], new_start: 1, state: "pending" }],
+  };
+});
+const finalParagraph = "Both files are ready to review.";
+const answer = [
+  ...Array.from({ length: 18 }, (_, index) =>
+    `Paragraph ${index + 1}. The update keeps each source readable and puts the two edits in context for review.`),
+  finalParagraph,
+].join("\n\n");
+const sockets = new Set();
+const server = createServer(socket => {
+  sockets.add(socket);
+  socket.on("close", () => sockets.delete(socket));
+  socket.on("error", () => {});
+  socket.setEncoding("utf8");
+  const send = notice => socket.write(JSON.stringify(notice) + "\n");
+  send({
+    kind: "welcome", daemon: "transcript-review-fixture", build, protocol: "fixture",
+    cedia: { Ok: { name: "cedia", version: "fixture", protocol: "fixture", capabilities: ["threads"] } },
+  });
+  let buffered = "";
+  socket.on("data", data => {
+    buffered += data;
+    let end;
+    while ((end = buffered.indexOf("\n")) !== -1) {
+      const request = JSON.parse(buffered.slice(0, end));
+      buffered = buffered.slice(end + 1);
+      switch (request.op) {
+        case "settings":
+          send({ kind: "settings", desktop: { projects: [folder], theme: "dark", prWatch: false }, path: join(home, "settings.json") });
+          break;
+        case "threads":
+          send({ kind: "threads", cwd: request.cwd, threads: [thread] });
+          break;
+        case "commands":
+          send({ kind: "commands", cwd: request.cwd, commands: [] });
+          break;
+        case "open":
+          if (request.thread !== thread.id) break;
+          send({ kind: "blocks", thread: thread.id, from: 0, run_cost: 0, blocks: [
+            { kind: "text", text: answer, streaming: false },
+            { kind: "result", subtype: "success", text: answer, cost_usd: 0, turns: 1, wall_ms: 1400,
+              evidence: { changed: changed.map(file => file.path), checks: [], unverified: [] } },
+          ] });
+          send({ kind: "caught", thread: thread.id });
+          send({ kind: "status", thread: thread.id, status: "done" });
+          break;
+        case "review":
+          send({ kind: "review", thread: thread.id, review: { files: changed } });
+          break;
+        case "turn":
+          send({ kind: "turn", thread: thread.id, files: changed.map(({ path, added, removed }) => ({ path, added, removed })) });
+          break;
+        case "load_draft":
+          send({ kind: "composer_draft", cwd: request.cwd, slot: request.slot, draft: null });
+          break;
+      }
+    }
+  });
+});
+await new Promise((resolve, reject) => {
+  server.once("error", reject);
+  server.listen(join(scratch, "daemon.sock"), resolve);
+});
+Object.assign(process.env, { CEDIA_HOME: home, CEDIAN_STATE_DIR: scratch, CEDIAN_DAEMON: daemon, TMPDIR: scratch });
+const { launch } = await import("./app.mjs");
+
+let electron;
+try {
+  const { electronApp, window } = await launch(app, { "workbench.editor.openSideBySideDirection": "right" }, { user: join(scratch, "user"), folder });
+  electron = electronApp;
+  const wait = { timeout: 15_000 };
+  const agent = window.locator(".cedian-agent-pane.live:visible");
+  const card = agent.locator(".card.review");
+  const entry = card.getByRole("button", { name: "Review changes", exact: true });
+  const multi = window.locator(".multiDiffEditor:visible");
+  const single = window.locator(".monaco-diff-editor:visible");
+  const readingParagraph = "Paragraph 10. The update keeps each source readable and puts the two edits in context for review.";
+  const paragraph = agent.getByText(readingParagraph, { exact: true });
+  const transcript = agent.locator(":scope > .log");
+  const tab = label => window.locator(".tabs-container .tab.active").filter({ hasText: label });
+  const resize = async width => {
+    await electronApp.evaluate(({ BrowserWindow }, width) => BrowserWindow.getAllWindows()[0].setSize(width, 720), width);
+    await window.waitForFunction(width => innerWidth === width, width, wait);
+  };
+  const activate = async (control, keyboard) => {
+    if (keyboard) {
+      await control.focus(wait);
+      await window.keyboard.press("Enter");
+    } else {
+      await control.click(wait);
+    }
+  };
+
+  await window.locator(".cedian-thread-list").getByRole("button", { name: /Review fixture/ }).click(wait);
+  await entry.waitFor(wait);
+  assert.match(await card.locator(".edited").textContent(), /2 files changed/);
+
+  for (const [width, keyboard] of [[980, false], [980, true], [800, false], [800, true]]) {
+    await resize(width);
+    await transcript.evaluate(log => { log.scrollTop = log.scrollHeight; });
+    await entry.scrollIntoViewIfNeeded(wait);
+    await activate(entry, keyboard);
+    await multi.waitFor(wait);
+    await tab("Review: 2 files").waitFor(wait);
+    await window.waitForFunction(() => {
+      const chat = document.querySelector(".cedian-agent-pane.live").getBoundingClientRect();
+      const diff = document.querySelector(".multiDiffEditor").getBoundingClientRect();
+      return chat.width > 0 && diff.width > 0 && diff.left >= chat.right - 2;
+    }, null, wait);
+    if (screenshots && !keyboard) await window.screenshot({ path: join(screenshots, `diff-${width}.png`), animations: "disabled" });
+    assert(await transcript.evaluate(log => log.scrollHeight - log.scrollTop - log.clientHeight < 40), "review keeps a chat that was following the end at the end");
+    // The reader can also scroll the conversation while the diff is open. Keep that
+    // paragraph when the diff closes and the chat column reflows.
+    await paragraph.evaluate(el => {
+      const log = el.closest(".log");
+      log.scrollTop += el.getBoundingClientRect().top - log.getBoundingClientRect().top + 4;
+    });
+    const before = await paragraph.evaluate(el => el.getBoundingClientRect().top - el.closest(".log").getBoundingClientRect().top);
+    assert(Math.abs(before + 4) <= 2, "positioned the reading paragraph just above the top edge");
+    await window.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    if (keyboard) {
+      await window.keyboard.press("Meta+w");
+    } else {
+      // The leading edge of a tab stays reachable when actions cover the rest of its title.
+      await tab("Review: 2 files").click({ ...wait, button: "right", position: { x: 10, y: 12 } });
+      await window.getByRole("menu").getByText("Close", { exact: true }).click(wait);
+    }
+    await multi.waitFor({ ...wait, state: "hidden" });
+    await window.waitForFunction(({ paragraph, before }) => {
+      const log = document.querySelector(".cedian-agent-pane.live > .log");
+      const target = [...log.querySelectorAll(".ans p")].find(el => el.textContent === paragraph);
+      return target && Math.abs(target.getBoundingClientRect().top - log.getBoundingClientRect().top - before) <= 3;
+    }, { paragraph: readingParagraph, before }, wait);
+
+    for (const path of ["README.md", "notes.txt"]) {
+      await activate(card.getByRole("button", { name: path, exact: true }), keyboard);
+      await tab(`${path} (review)`).waitFor(wait);
+      assert(await agent.isVisible(), "switching files keeps the conversation beside the diff");
+    }
+    for (const path of ["notes.txt", "README.md"]) {
+      const fileTab = window.locator(".tabs-container .tab").filter({ hasText: `${path} (review)` });
+      if (!await fileTab.count()) continue;
+      await fileTab.press("Enter", wait);
+      await window.keyboard.press("Meta+w");
+      await fileTab.waitFor({ ...wait, state: "hidden" });
+    }
+    await single.waitFor({ ...wait, state: "hidden" });
+    console.log(`${width}px: ${keyboard ? "keyboard" : "mouse"} opened the diffs for both files and returned to the same paragraph`);
+  }
+} finally {
+  try {
+    await electron?.close();
+  } finally {
+    for (const socket of sockets) socket.destroy();
+    await new Promise(resolve => server.close(resolve));
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
