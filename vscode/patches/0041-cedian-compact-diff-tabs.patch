@@ -1,0 +1,114 @@
+diff --git a/src/vs/workbench/browser/parts/editor/editorTabsControl.ts b/src/vs/workbench/browser/parts/editor/editorTabsControl.ts
+--- a/src/vs/workbench/browser/parts/editor/editorTabsControl.ts
++++ b/src/vs/workbench/browser/parts/editor/editorTabsControl.ts
+@@ -9,7 +9,7 @@
+ import { $, Dimension, getActiveWindow, getWindow, isMouseEvent, setVisibility } from '../../../../base/browser/dom.js';
+ import { StandardMouseEvent } from '../../../../base/browser/mouseEvent.js';
+ import { ActionsOrientation, IActionViewItem, prepareActions } from '../../../../base/browser/ui/actionbar/actionbar.js';
+-import { IAction, ActionRunner } from '../../../../base/common/actions.js';
++import { IAction, ActionRunner, Separator } from '../../../../base/common/actions.js';
+ import { ResolvedKeybinding } from '../../../../base/common/keybindings.js';
+ import { DisposableStore, IDisposable } from '../../../../base/common/lifecycle.js';
+ import { createActionViewItem } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
+@@ -119,6 +119,7 @@
+ 	private readonly editorActionsDisposables = this._register(new DisposableStore());
+ 	/** Whether the editor-actions toolbar currently has any actions (drives the layout-actions separator). */
+ 	private editorActionsToolbarHasActions = false;
++	protected compactDiffToolbar = false;
+ 
+ 	protected editorLayoutActionsSeparator: HTMLElement | undefined;
+ 	protected editorLayoutActionsToolbarContainer: HTMLElement | undefined;
+@@ -375,8 +376,19 @@
+ 
+ 		const editorActionsToolbar = assertReturnsDefined(this.editorActionsToolbar);
+ 		const { primary, secondary } = this.prepareEditorActions(editorActions.actions);
+-		editorActionsToolbar.setActions(prepareActions(primary), prepareActions(secondary));
+-		this.editorActionsToolbarHasActions = primary.length > 0 || secondary.length > 0;
++		if (this.compactDiffToolbar) {
++			const layoutActions = this.groupView.createEditorActions(this.editorActionsDisposables, MenuId.EditorTitleLayout);
++			this.editorActionsDisposables.add(layoutActions.onDidChange(() => this.updateEditorActionsToolbar()));
++			const layout = this.prepareEditorLayoutActions(layoutActions.actions);
++			// Use the native overflow menu for both action groups so the tabs keep their width.
++			const overflow = Separator.join(prepareActions(primary), prepareActions(secondary),
++				prepareActions(layout.primary), prepareActions(layout.secondary));
++			editorActionsToolbar.setActions([], overflow);
++			this.editorActionsToolbarHasActions = overflow.length > 0;
++		} else {
++			editorActionsToolbar.setActions(prepareActions(primary), prepareActions(secondary));
++			this.editorActionsToolbarHasActions = primary.length > 0 || secondary.length > 0;
++		}
+ 
+ 		this.updateEditorLayoutActionsToolbar();
+ 	}
+@@ -391,6 +403,12 @@
+ 		}
+ 
+ 		this.editorLayoutActionsDisposables.clear();
++		if (this.compactDiffToolbar) {
++			this.editorLayoutActionsToolbar.setActions([], []);
++			this.updateEditorLayoutActionsSeparator();
++			setVisibility(false, this.editorLayoutActionsToolbarContainer);
++			return;
++		}
+ 
+ 		const editorActions = this.groupView.createEditorActions(this.editorLayoutActionsDisposables, MenuId.EditorTitleLayout);
+ 		this.editorLayoutActionsDisposables.add(editorActions.onDidChange(() => this.updateEditorLayoutActionsToolbar()));
+diff --git a/src/vs/workbench/browser/parts/editor/multiEditorTabsControl.ts b/src/vs/workbench/browser/parts/editor/multiEditorTabsControl.ts
+--- a/src/vs/workbench/browser/parts/editor/multiEditorTabsControl.ts
++++ b/src/vs/workbench/browser/parts/editor/multiEditorTabsControl.ts
+@@ -6,7 +6,7 @@
+ import './media/multieditortabscontrol.css';
+ import { isLinux, isMacintosh, isWindows } from '../../../../base/common/platform.js';
+ import { shorten } from '../../../../base/common/labels.js';
+-import { EditorResourceAccessor, Verbosity, IEditorPartOptions, SideBySideEditor, DEFAULT_EDITOR_ASSOCIATION, EditorInputCapabilities, IUntypedEditorInput, preventEditorClose, EditorCloseMethod, EditorsOrder, IToolbarActions } from '../../../common/editor.js';
++import { EditorResourceAccessor, Verbosity, IEditorPartOptions, SideBySideEditor, DEFAULT_EDITOR_ASSOCIATION, EditorInputCapabilities, IUntypedEditorInput, preventEditorClose, EditorCloseMethod, EditorsOrder, IToolbarActions, isDiffEditorInput } from '../../../common/editor.js';
+ import { EditorInput } from '../../../common/editor/editorInput.js';
+ import { computeEditorAriaLabel } from '../../editor.js';
+ import { StandardKeyboardEvent } from '../../../../base/browser/keyboardEvent.js';
+@@ -2086,6 +2086,18 @@
+ 	}
+ 
+ 	private doLayoutTabs(dimensions: IEditorTitleControlDimensions, options?: IMultiEditorTabsControlLayoutOptions): void {
++		const editor = this.groupView.activeEditor;
++		const compact = dimensions.container.width < 360
++			&& (isDiffEditorInput(editor) || this.groupView.activeEditorPane?.getId() === 'multiDiffEditor');
++		if (compact !== this.compactDiffToolbar) {
++			this.compactDiffToolbar = compact;
++			this.tabsAndActionsContainer?.classList.toggle('cedian-compact-diff-tabs', compact);
++			if (this.editorActionsToolbarContainer) {
++				this.updateEditorActionsToolbar();
++			}
++			options = { ...options, forceRevealActiveTab: true };
++		}
++
+ 		const connected = Boolean(this.parent.closest(CONNECTED_EDITOR_TABS_SELECTOR));
+ 		const firstVisibleTabBar = Array.from(this.parent.children)
+ 			.filter(isHTMLElement)
+diff --git a/src/vs/workbench/browser/parts/editor/textDiffEditor.ts b/src/vs/workbench/browser/parts/editor/textDiffEditor.ts
+index 15c3d078..723785b0 100644
+--- a/src/vs/workbench/browser/parts/editor/textDiffEditor.ts
++++ b/src/vs/workbench/browser/parts/editor/textDiffEditor.ts
+@@ -44,6 +44,9 @@ import { DiffEditorWidget } from '../../../../editor/browser/widget/diffEditor/d
+ export class TextDiffEditor extends AbstractTextEditor<IDiffEditorViewState> implements ITextDiffEditorPane {
+ 	static readonly ID = TEXT_DIFF_EDITOR_ID;
+ 
++	// Leave room for the compact diff tabs and overflow beside chat and Explorer.
++	override get minimumWidth(): number { return 168; }
++
+ 	private diffEditorControl: IDiffEditor | undefined = undefined;
+ 
+ 	private inputLifecycleStopWatch: StopWatch | undefined = undefined;
+diff --git a/src/vs/workbench/contrib/multiDiffEditor/browser/multiDiffEditor.ts b/src/vs/workbench/contrib/multiDiffEditor/browser/multiDiffEditor.ts
+index 43a5e58f..c9919674 100644
+--- a/src/vs/workbench/contrib/multiDiffEditor/browser/multiDiffEditor.ts
++++ b/src/vs/workbench/contrib/multiDiffEditor/browser/multiDiffEditor.ts
+@@ -46,6 +46,9 @@ import { MultiDiffEditorWithFileListWidget } from './multiDiffEditorWithFileList
+ export class MultiDiffEditor extends AbstractEditorWithViewState<IMultiDiffEditorViewState> {
+ 	static readonly ID = 'multiDiffEditor';
+ 
++	// Leave room for the compact diff tabs and overflow beside chat and Explorer.
++	override get minimumWidth(): number { return 168; }
++
+ 	private _multiDiffEditorWidget: MultiDiffEditorWidget | undefined = undefined;
+ 	private _multiDiffEditorWithFileListWidget: MultiDiffEditorWithFileListWidget | undefined = undefined;
+ 	private _viewModel: MultiDiffEditorViewModel | undefined;
