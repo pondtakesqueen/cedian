@@ -1,13 +1,16 @@
 #!/usr/bin/env node
 // Offline native smoke for the path from a completed answer to its file diffs.
-// Usage: node test/smoke/transcript-review.mjs <Cedian.app> [screenshots]
+// Usage: node test/smoke/transcript-review.mjs <Cedian.app> [screenshots] [--tabs] [--before]
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { repo } from "./gate-c-faux.mjs";
 
-const [app, screenshots] = process.argv.slice(2);
+const [app, ...args] = process.argv.slice(2);
+const screenshots = args.find(arg => !arg.startsWith("--"));
+const tabs = args.includes("--tabs");
+const before = args.includes("--before");
 assert(app, "pass the path to Cedian.app");
 if (screenshots) mkdirSync(screenshots, { recursive: true });
 const scratch = realpathSync(mkdtempSync("/tmp/cdr-"));
@@ -120,62 +123,124 @@ try {
       await control.click(wait);
     }
   };
+  const settleLayout = () => window.waitForFunction(() => document.getAnimations().every(animation =>
+    animation.playState !== "running" || animation.effect?.getTiming().iterations === Infinity), null, wait);
 
   await window.locator(".cedian-thread-list").getByRole("button", { name: /Review fixture/ }).click(wait);
-  await entry.waitFor(wait);
-  assert.match(await card.locator(".edited").textContent(), /2 files changed/);
+  if (tabs) {
+    for (const width of [980, 800]) {
+      await resize(width);
+      await window.locator(".part.auxiliarybar:visible").getByText("Explorer", { exact: true }).first().waitFor(wait);
+      const readme = window.getByRole("tab", { name: /README.md \(review\)/ });
+      const notes = window.getByRole("tab", { name: /notes.txt \(review\)/ });
+      for (const path of ["README.md", "notes.txt"]) {
+        await card.getByRole("button", { name: path, exact: true }).click(wait);
+        await tab(`${path} (review)`).waitFor(wait);
+        await settleLayout();
+      }
+      if (screenshots) await window.screenshot({ path: join(screenshots, `tabs-${width}.png`), animations: "disabled" });
 
-  for (const [width, keyboard] of [[980, false], [980, true], [800, false], [800, true]]) {
-    await resize(width);
-    await transcript.evaluate(log => { log.scrollTop = log.scrollHeight; });
-    await entry.scrollIntoViewIfNeeded(wait);
-    await activate(entry, keyboard);
-    await multi.waitFor(wait);
-    await tab("Review: 2 files").waitFor(wait);
-    await window.waitForFunction(() => {
-      const chat = document.querySelector(".cedian-agent-pane.live").getBoundingClientRect();
-      const diff = document.querySelector(".multiDiffEditor").getBoundingClientRect();
-      return chat.width > 0 && diff.width > 0 && diff.left >= chat.right - 2;
-    }, null, wait);
-    if (screenshots && !keyboard) await window.screenshot({ path: join(screenshots, `diff-${width}.png`), animations: "disabled" });
-    assert(await transcript.evaluate(log => log.scrollHeight - log.scrollTop - log.clientHeight < 40), "review keeps a chat that was following the end at the end");
-    // The reader can also scroll the conversation while the diff is open. Keep that
-    // paragraph when the diff closes and the chat column reflows.
-    await paragraph.evaluate(el => {
-      const log = el.closest(".log");
-      log.scrollTop += el.getBoundingClientRect().top - log.getBoundingClientRect().top + 4;
-    });
-    const before = await paragraph.evaluate(el => el.getBoundingClientRect().top - el.closest(".log").getBoundingClientRect().top);
-    assert(Math.abs(before + 4) <= 2, "positioned the reading paragraph just above the top edge");
-    await window.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    if (keyboard) {
-      await window.keyboard.press("Meta+w");
-    } else {
-      // The leading edge of a tab stays reachable when actions cover the rest of its title.
-      await tab("Review: 2 files").click({ ...wait, button: "right", position: { x: 10, y: 12 } });
-      await window.getByRole("menu").getByText("Close", { exact: true }).click(wait);
+      if (!before) {
+        const receivesClick = (el, inspectEdges = false) => {
+          const rect = el.getBoundingClientRect();
+          const points = inspectEdges ? [rect.left + 1, rect.right - 1] : [rect.left + rect.width / 2];
+          return points.every(x => el.contains(document.elementFromPoint(x, rect.top + rect.height / 2)));
+        };
+        assert(await notes.evaluate(receivesClick), `at ${width}px the active tab receives its center click`);
+        assert(await readme.evaluate(receivesClick), `at ${width}px the inactive tab is also clickable in place`);
+        const group = window.locator(".editor-group-container").filter({ has: notes });
+        const overflow = group.locator(".editor-actions .codicon-toolbar-more");
+        const notesClose = notes.locator(".tab-actions .codicon-close-small");
+        const readmeClose = readme.locator(".tab-actions .codicon-close-small");
+        assert(await overflow.evaluate(receivesClick, true), `at ${width}px Explorer does not clip the diff overflow`);
+        assert(await notesClose.evaluate(receivesClick, true), `at ${width}px the active tab's close button fits in the strip`);
+        assert(await notesClose.evaluate(close => {
+          const label = close.closest(".tab").querySelector(".tab-label");
+          return label.getBoundingClientRect().right <= close.getBoundingClientRect().left;
+        }), `at ${width}px the tab label ends before its close button`);
+        await overflow.click(wait);
+        await window.getByRole("menu").getByText("Next Change", { exact: true }).waitFor(wait);
+        await window.keyboard.press("Escape");
+        await readme.click(wait);
+        await tab("README.md (review)").waitFor(wait);
+        assert(await readmeClose.evaluate(receivesClick, true), `at ${width}px the other tab's close button fits after switching`);
+        await notes.click(wait);
+        await tab("notes.txt (review)").waitFor(wait);
+        await notesClose.click(wait);
+        await notes.waitFor({ ...wait, state: "hidden" });
+        await tab("README.md (review)").waitFor(wait);
+        await readmeClose.click(wait);
+        await readme.waitFor({ ...wait, state: "hidden" });
+        console.log(`${width}px with Explorer: clicked both tabs, closed each with its X, and found Next Change in the overflow menu`);
+      } else {
+        for (const fileTab of [notes, readme]) {
+          if (!await fileTab.count()) continue;
+          await fileTab.press("Enter", wait);
+          await window.keyboard.press("Meta+w");
+          await fileTab.waitFor({ ...wait, state: "hidden" });
+        }
+      }
     }
-    await multi.waitFor({ ...wait, state: "hidden" });
-    await window.waitForFunction(({ paragraph, before }) => {
-      const log = document.querySelector(".cedian-agent-pane.live > .log");
-      const target = [...log.querySelectorAll(".ans p")].find(el => el.textContent === paragraph);
-      return target && Math.abs(target.getBoundingClientRect().top - log.getBoundingClientRect().top - before) <= 3;
-    }, { paragraph: readingParagraph, before }, wait);
+  } else {
+    await entry.waitFor(wait);
+    assert.match(await card.locator(".edited").textContent(), /2 files changed/);
 
-    for (const path of ["README.md", "notes.txt"]) {
-      await activate(card.getByRole("button", { name: path, exact: true }), keyboard);
-      await tab(`${path} (review)`).waitFor(wait);
-      assert(await agent.isVisible(), "switching files keeps the conversation beside the diff");
+    for (const [width, keyboard] of [[980, false], [980, true], [800, false], [800, true]]) {
+      await resize(width);
+      await transcript.evaluate(log => { log.scrollTop = log.scrollHeight; });
+      await entry.scrollIntoViewIfNeeded(wait);
+      await activate(entry, keyboard);
+      await multi.waitFor(wait);
+      await tab("Review: 2 files").waitFor(wait);
+      await window.waitForFunction(() => {
+        const chat = document.querySelector(".cedian-agent-pane.live").getBoundingClientRect();
+        const diff = document.querySelector(".multiDiffEditor").getBoundingClientRect();
+        return chat.width > 0 && diff.width > 0 && diff.left >= chat.right - 2;
+      }, null, wait);
+      if (screenshots && !keyboard) await window.screenshot({ path: join(screenshots, `diff-${width}.png`), animations: "disabled" });
+      assert(await transcript.evaluate(log => log.scrollHeight - log.scrollTop - log.clientHeight < 40), "review keeps a chat that was following the end at the end");
+      // The reader can also scroll the conversation while the diff is open. Keep that
+      // paragraph when the diff closes and the chat column reflows.
+      await paragraph.evaluate(el => {
+        const log = el.closest(".log");
+        log.scrollTop += el.getBoundingClientRect().top - log.getBoundingClientRect().top + 4;
+      });
+      const before = await paragraph.evaluate(el => el.getBoundingClientRect().top - el.closest(".log").getBoundingClientRect().top);
+      assert(Math.abs(before + 4) <= 2, "positioned the reading paragraph just above the top edge");
+      await window.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      if (keyboard) {
+        await window.keyboard.press("Meta+w");
+      } else {
+        // The leading edge of a tab stays reachable when actions cover the rest of its title.
+        await tab("Review: 2 files").click({ ...wait, button: "right", position: { x: 10, y: 12 } });
+        await window.getByRole("menu").getByText("Close", { exact: true }).click(wait);
+      }
+      await multi.waitFor({ ...wait, state: "hidden" });
+      await window.waitForFunction(({ paragraph, before }) => {
+        const log = document.querySelector(".cedian-agent-pane.live > .log");
+        const target = [...log.querySelectorAll(".ans p")].find(el => el.textContent === paragraph);
+        return target && Math.abs(target.getBoundingClientRect().top - log.getBoundingClientRect().top - before) <= 3;
+      }, { paragraph: readingParagraph, before }, wait);
+
+      for (const path of ["README.md", "notes.txt"]) {
+        await settleLayout();
+        // The reading-position check above starts partway through the transcript.
+        // Return to the review card before opening file diffs in the resized group.
+        await transcript.evaluate(log => { log.scrollTop = log.scrollHeight; });
+        await activate(card.getByRole("button", { name: path, exact: true }), keyboard);
+        await tab(`${path} (review)`).waitFor(wait);
+        assert(await agent.isVisible(), "switching files keeps the conversation beside the diff");
+      }
+      for (const path of ["notes.txt", "README.md"]) {
+        const fileTab = window.locator(".tabs-container .tab").filter({ hasText: `${path} (review)` });
+        if (!await fileTab.count()) continue;
+        await fileTab.press("Enter", wait);
+        await window.keyboard.press("Meta+w");
+        await fileTab.waitFor({ ...wait, state: "hidden" });
+      }
+      await single.waitFor({ ...wait, state: "hidden" });
+      console.log(`${width}px: ${keyboard ? "keyboard" : "mouse"} opened the diffs for both files and returned to the same paragraph`);
     }
-    for (const path of ["notes.txt", "README.md"]) {
-      const fileTab = window.locator(".tabs-container .tab").filter({ hasText: `${path} (review)` });
-      if (!await fileTab.count()) continue;
-      await fileTab.press("Enter", wait);
-      await window.keyboard.press("Meta+w");
-      await fileTab.waitFor({ ...wait, state: "hidden" });
-    }
-    await single.waitFor({ ...wait, state: "hidden" });
-    console.log(`${width}px: ${keyboard ? "keyboard" : "mouse"} opened the diffs for both files and returned to the same paragraph`);
   }
 } finally {
   try {
