@@ -38,6 +38,7 @@ import { CedianBlockLayer } from './blockLayer.js';
 import type { FloatReadingPlace } from './agent-pane/pane.js';
 import { CedianWindowPlaces } from './windowPlaces.js';
 import { CedianBlockMove } from './blockMove.js';
+import { CedianCompactWorkbench } from './compactWorkbench.js';
 import { MOTION_PROPERTIES } from './blocks/motion.js';
 import { CedianTabMove } from './tabMove.js';
 import { CedianToolStrip, openTool } from './toolStrip.js';
@@ -219,6 +220,7 @@ registerWorkbenchContribution2(CedianWindowPlaces.ID, CedianWindowPlaces, Workbe
 registerWorkbenchContribution2(CedianBlockStretch.ID, CedianBlockStretch, WorkbenchPhase.AfterRestored);
 registerWorkbenchContribution2(CedianBlockTitle.ID, CedianBlockTitle, WorkbenchPhase.AfterRestored);
 registerWorkbenchContribution2(CedianBlockMove.ID, CedianBlockMove, WorkbenchPhase.AfterRestored);
+registerWorkbenchContribution2(CedianCompactWorkbench.ID, CedianCompactWorkbench, WorkbenchPhase.AfterRestored);
 registerWorkbenchContribution2(CedianTabMove.ID, CedianTabMove, WorkbenchPhase.AfterRestored);
 registerWorkbenchContribution2(CedianToolStrip.ID, CedianToolStrip, WorkbenchPhase.AfterRestored);
 registerWorkbenchContribution2(CedianDropTarget.ID, CedianDropTarget, WorkbenchPhase.AfterRestored);
