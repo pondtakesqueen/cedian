@@ -160,6 +160,16 @@ try {
   const notes = window.getByRole("tab", { name: /notes.txt \(review\)/ });
   const group = window.locator(".editor-group-container").filter({ has: notes });
   const primaryNextChange = group.locator(".editor-actions .codicon-diff-editor-next-change");
+  const waitForDiffLocation = (visibleText, hiddenText) => window.waitForFunction(({ visibleText, hiddenText }) => {
+    const editor = document.querySelector(".editor-group-container.active .monaco-diff-editor .editor.modified");
+    const viewport = editor?.querySelector(".monaco-scrollable-element.editor-scrollable")?.getBoundingClientRect();
+    if (!viewport || viewport.height === 0) return false;
+    const visible = [...editor.querySelectorAll(".view-line")].filter(el => {
+      const line = el.getBoundingClientRect();
+      return line.top >= viewport.top && line.bottom <= viewport.bottom;
+    }).map(el => el.textContent.replaceAll("\u00a0", " ").trim());
+    return visible.includes(visibleText) && !visible.includes(hiddenText);
+  }, { visibleText, hiddenText }, wait);
 
   await window.locator(".cedian-thread-list").getByRole("button", { name: /Review fixture/ }).click(wait);
   if (tabs) {
@@ -186,16 +196,6 @@ try {
           const label = close.closest(".tab").querySelector(".tab-label");
           return label.getBoundingClientRect().right <= close.getBoundingClientRect().left;
         }), `at ${width}px the tab label ends before its close button`);
-        const waitForDiffLocation = (visibleText, hiddenText) => window.waitForFunction(({ visibleText, hiddenText }) => {
-          const editor = document.querySelector(".editor-group-container.active .monaco-diff-editor .editor.modified");
-          const viewport = editor?.querySelector(".monaco-scrollable-element.editor-scrollable")?.getBoundingClientRect();
-          if (!viewport || viewport.height === 0) return false;
-          const visible = [...editor.querySelectorAll(".view-line")].filter(el => {
-            const line = el.getBoundingClientRect();
-            return line.top >= viewport.top && line.bottom <= viewport.bottom;
-          }).map(el => el.textContent.replaceAll("\u00a0", " ").trim());
-          return visible.includes(visibleText) && !visible.includes(hiddenText);
-        }, { visibleText, hiddenText }, wait);
         await primaryNextChange.waitFor({ ...wait, state: "hidden" });
         await waitForDiffLocation(firstChange, secondChange);
         await overflow.click(wait);
@@ -250,11 +250,15 @@ try {
           await window.mouse.up();
         }
       }
-      await primaryNextChange.waitFor(wait);
-      assert(await primaryNextChange.evaluate(receivesClick), "the restored toolbar receives clicks");
       await selected.waitFor(wait);
       await explorerFile.waitFor(wait);
-      console.log(`800→${expandedWidth}px with Explorer: widening restored the toolbar and kept the same tab selected`);
+      await waitForDiffLocation(firstChange, secondChange);
+      // The toolbar can become visible before the resize settles. A real click waits for
+      // the action to be stable, enabled, and receiving pointer events.
+      await primaryNextChange.click(wait);
+      await waitForDiffLocation(secondChange, firstChange);
+      await selected.waitFor(wait);
+      console.log(`800→${expandedWidth}px with Explorer: clicked Next Change in the restored toolbar, revealed the second hunk, and kept the same tab selected`);
     }
   } else {
     await entry.waitFor(wait);
