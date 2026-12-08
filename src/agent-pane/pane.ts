@@ -1564,13 +1564,13 @@ export class AgentPane {
       parts.push(this.itemsView.update(items));
       if (!this.state.caught) parts.push(el(d, "div", "small loading", "Loading thread…"));
     }
+    if (this.state.review && this.state.review.files.length > 0 && !isRunning(this.state)) parts.push(this.reviewCard(this.state.review));
     if (this.state.thread) {
       // The project chat's threads, or an ordinary thread's sub-threads.
       const cards = this.chat ? chatCards(this.threads, this.state.thread) : subthreadCards(this.threads, this.state.thread);
       if (cards.length) parts.push(this.threadCards(cards, this.chat));
     }
     if (this.turn.files.length && !isRunning(this.state)) parts.push(this.turnCard());
-    if (this.state.review && this.state.review.files.length > 0 && !isRunning(this.state)) parts.push(this.reviewCard(this.state.review));
     if (this.state.notes?.comments.length) parts.push(this.commentsCard(this.state.notes.comments));
     if (this.state.notes?.reviewing || this.state.notes?.review) parts.push(this.codeReviewCard());
     if (this.state.preview) parts.push(this.renderPreview(this.state.preview));
@@ -1925,7 +1925,7 @@ export class AgentPane {
 
   /**
    * Synara's edited-files card under the latest turn: what it changed, file by file, with Undo
-   * (`cedia threads undo`: the files as they were before the turn) and Redo, and Review.
+   * (`cedia threads undo`: the files as they were before the turn) and Redo.
    */
   private turnCard(): HTMLElement {
     const d = this.doc;
@@ -1951,11 +1951,10 @@ export class AgentPane {
       head.append(restore);
     }
     const review = this.state.review;
-    if (review?.files.length && !t.undone) head.append(button(d, "Review", () => this.host.openReview(thread, this.cwd, review), "btn small"));
     card.append(head);
     for (const f of t.files) {
       const row = el(d, "div", "file");
-      const name = review?.files.some((r) => r.path === f.path) && !t.undone ? button(d, f.path, () => this.host.openReview(thread, this.cwd, review, f.path), "link m ell") : el(d, "span", "m ell", f.path);
+      const name = review?.files.some((r) => r.path === f.path && !r.binary) && !t.undone ? button(d, f.path, () => this.host.openReview(thread, this.cwd, review, f.path), "link m ell") : el(d, "span", "m ell", f.path);
       row.append(name, el(d, "span", "ok m small", `+${f.added}`), el(d, "span", "bad m small", `−${f.removed}`));
       card.append(row);
     }
@@ -1975,7 +1974,7 @@ export class AgentPane {
     const title = el(d, "div", "edited");
     const counts = el(d, "div", "counts");
     counts.append(el(d, "span", "ok m", `+${sum.added}`), el(d, "span", "bad m", `−${sum.removed}`));
-    title.append(el(d, "span", "", `Edited ${sum.files} ${sum.files === 1 ? "file" : "files"}`), counts);
+    title.append(el(d, "span", "", `${sum.files} ${sum.files === 1 ? "file" : "files"} changed`), counts);
     head.append(title);
     if (merged) counts.append(el(d, "span", "small", "Merged"));
     else if (sum.pending) counts.append(el(d, "span", "small", `${sum.pending} to review`));
@@ -1983,17 +1982,23 @@ export class AgentPane {
     // so accepting or rejecting it no longer applies.
     if (!merged && sum.stale) counts.append(el(d, "span", "small warn", `${sum.stale} changed since`));
     head.append(el(d, "span", "sp"));
-    head.append(button(d, "Open diff", () => this.host.openReview(thread, this.cwd, review)));
-    if (this.host.openReviewWindow) head.append(button(d, "New window", () => this.host.openReviewWindow?.(thread, this.cwd, review)));
+    const hasTextDiff = review.files.some(file => !file.binary);
+    if (hasTextDiff) head.append(button(d, "Review changes", () => this.host.openReview(thread, this.cwd, review), "btn primary"));
+    if (hasTextDiff && this.host.openReviewWindow) head.append(button(d, "New window", () => this.host.openReviewWindow?.(thread, this.cwd, review)));
     const pending = review.files.flatMap((f) => f.hunks).filter((h) => h.state === "pending");
     if (!merged && pending.length) {
       head.append(button(d, "Accept all", () => {
         for (const h of pending) this.wire.request({ op: "decide", cwd: this.cwd, thread, hunk: h.id, decision: { decision: "accept" } });
-      }, "btn primary"));
+      }, "btn"));
     }
     card.append(head);
     for (const file of review.files) {
       const row = el(d, "div", "file");
+      if (file.binary) {
+        row.append(el(d, "span", "m ell", file.path), el(d, "span", "small", "Binary file"));
+        card.append(row);
+        continue;
+      }
       const name = button(d, file.path, () => this.host.openReview(thread, this.cwd, review, file.path), "link m ell");
       row.append(name, el(d, "span", "ok m small", `+${file.added}`), el(d, "span", "bad m small", `−${file.removed}`));
       const states = file.hunks.map((h) => h.state);
