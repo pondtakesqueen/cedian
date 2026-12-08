@@ -1,20 +1,21 @@
 #!/usr/bin/env node
 // Compare the same offline thread and Terminal fixture in both themes.
-// Usage: node test/smoke/workbench-chrome.mjs <Cedian.app> <screenshots> [--before]
+// Usage: node test/smoke/workbench-chrome.mjs <Cedian.app> <screenshots> [--compact] [--before]
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 
-const [app, output, mode] = process.argv.slice(2);
+const [app, output, ...modes] = process.argv.slice(2);
 if (!app || !output) throw new Error("Pass the Cedian bundle and screenshot directory.");
-const before = mode === "--before";
+const before = modes.includes("--before");
+const compact = modes.includes("--compact");
 const wait = { timeout: 15_000 };
 mkdirSync(output, { recursive: true });
 const daemon = realpathSync(join(app, "Contents/MacOS/cedian-daemon"));
 const build = { exe: daemon, modified: Math.floor(statSync(daemon).mtimeMs / 1000) };
 const threads = [
-  ["permission", "Review a permission", "asking"],
+  ["permission", compact ? "Review permission before editing" : "Review a permission", "asking"],
   ["failure", "Check a failed build", "failed"],
   ["running", "Run the layout checks", "working"],
   ["queued", "Audit keyboard focus", "queued"],
@@ -31,6 +32,80 @@ const answer = [
   "- Put run details behind a short summary after an informational answer.",
   "- Keep Terminal navigation and session commands easy to scan.",
 ].join("\n\n");
+
+async function compactWorkbench(electron, window, theme) {
+  const geometry = () => window.evaluate(() => {
+    const agent = document.querySelector(".cedian-agent-pane.live");
+    const status = agent.querySelector(".head .status .l");
+    const view = agent.querySelector(".head .chip.view .l");
+    const title = document.querySelector(".cedian-thread-list .st-asking .title");
+    const lineHeight = Number.parseFloat(getComputedStyle(title).lineHeight);
+    const right = document.querySelector(".integrated-terminal").closest(".part");
+    const { left: divider, top, height, width } = right.getBoundingClientRect();
+    const y = Math.round(top + height / 2);
+    const sash = [...document.querySelectorAll(".monaco-sash.vertical:not(.disabled)")]
+      .map(el => el.getBoundingClientRect())
+      .find(bounds => Math.abs(bounds.left + bounds.width / 2 - divider) <= 8
+        && bounds.top <= y && bounds.bottom > y);
+    return {
+      agent: agent.offsetWidth, terminal: Math.round(width),
+      status: status.getClientRects().length ? status.textContent : "",
+      view: view.getClientRects().length ? view.textContent : "",
+      titleLines: Math.round(title.offsetHeight / lineHeight),
+      handle: sash ? { x: sash.left + sash.width / 2, y } : undefined,
+    };
+  });
+
+  async function resize(width, height) {
+    await electron.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(...size), [width, height]);
+    await window.waitForFunction(([w, h]) => innerWidth === w && innerHeight === h, [width, height], wait);
+  }
+
+  async function dragTerminal(handle, delta) {
+    assert(handle, "the right-hand pane has a draggable divider");
+    const { x, y } = handle;
+    await window.mouse.move(x, y);
+    await window.mouse.down();
+    await window.mouse.move(x - delta, y, { steps: 12 });
+    await window.mouse.up();
+  }
+
+  await resize(1440, 900);
+  const wideTerminal = (await geometry()).terminal;
+  for (const width of [980, 800]) {
+    // Remove the effects of the previous manual drag before capturing the next size.
+    await resize(1440, 900);
+    const wide = await geometry();
+    if (wide.terminal !== wideTerminal) {
+      await dragTerminal(wide.handle, wideTerminal - wide.terminal);
+    }
+    await resize(width, 720);
+    // Keep the pointer away from the divider and toolbar in the paired screenshots.
+    await window.mouse.move(4, 710);
+    if (!before) {
+      // The compact contribution adjusts the editor after the native resize event.
+      await window.waitForFunction(() => document.querySelector(".cedian-agent-pane.live")?.offsetWidth >= 415, null, wait);
+    }
+    await window.waitForFunction(() => document.getAnimations().every(animation =>
+      animation.playState !== "running" || animation.effect?.getTiming().iterations === Infinity), null, wait);
+    const initial = await geometry();
+    await window.screenshot({ path: join(output, `${theme}-${width}.png`), scale: "css", animations: "disabled" });
+    await dragTerminal(initial.handle, 66);
+    await window.mouse.move(4, 710);
+    const expanded = await geometry();
+    console.log(`${theme} ${width}px: agent ${initial.agent}px, Terminal ${initial.terminal}px; after drag: agent ${expanded.agent}px, Terminal ${expanded.terminal}px, status ${expanded.status || "(hidden)"}`);
+    if (!before) {
+      assert(initial.agent >= 415, "the initial compact layout gives the chat a readable width");
+      assert(expanded.terminal >= initial.terminal + 35, "a manual drag can expand Terminal");
+      assert(expanded.agent < initial.agent, "the manual drag moves the chat divider");
+      assert.equal(expanded.status, "Done", "the header keeps the completion label in a tight column");
+      assert.equal(expanded.view, "Answers", "the view mode remains a named control at a narrow width");
+      if (width === 800) assert.equal(initial.titleLines, 2, "a long thread title gets two readable lines");
+      await resize(width, 730);
+      assert.equal(expanded.terminal, (await geometry()).terminal, "a height-only resize keeps the manual Terminal width");
+    }
+  }
+}
 
 for (const theme of ["dark", "light"]) {
   const scratch = realpathSync(mkdtempSync("/tmp/cedian-chrome-"));
@@ -104,6 +179,10 @@ for (const theme of ["dark", "light"]) {
     await window.keyboard.press("Control+Alt+t");
     await window.locator(".terminal-wrapper .xterm:visible").first().waitFor(wait);
     await window.locator(".terminal-wrapper .xterm:visible").first().click(wait);
+    if (compact) {
+      await compactWorkbench(electron, window, theme);
+      continue;
+    }
     for (let i = 0; i < 4; i++) await window.keyboard.press("Control+Alt+i");
     await window.waitForFunction(() => document.querySelector(".integrated-terminal")?.closest(".part")?.clientWidth >= 410, null, wait);
     const actions = window.locator(".part:has(.terminal-wrapper .xterm:visible) > .title .title-actions:visible").first();

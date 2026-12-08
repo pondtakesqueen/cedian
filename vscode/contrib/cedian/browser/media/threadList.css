@@ -2,7 +2,7 @@
    (github.com/Emanuele-web04/synara, MIT) in Warm & Lime: the two starts as icon rows on top,
    then search, then the sections under quiet labels, each thread a title with its state's dot
    and, under it, its PR and worktree. */
-.cedian-thread-list { display: flex; flex-direction: column; height: 100%; font-family: var(--cedian-font-ui); font-size: var(--cedian-ui-size, 13px); color: var(--cedian-text); }
+.cedian-thread-list { container: threads / inline-size; display: flex; flex-direction: column; height: 100%; font-family: var(--cedian-font-ui); font-size: var(--cedian-ui-size, 13px); color: var(--cedian-text); }
 .cedian-thread-list .top { flex: none; display: flex; flex-direction: column; gap: 1px; padding: 8px 8px 4px; }
 .cedian-thread-list .search { height: var(--cedian-chrome-action-size, 28px); margin-top: 6px; padding: 0 10px; border: 0; border-radius: var(--cedian-chrome-radius, 8px); background: var(--cedian-hover); color: inherit; font: inherit; font-size: 13px; }
 .cedian-thread-list .search::placeholder { color: var(--cedian-text-faint); }
@@ -17,7 +17,7 @@
 .cedian-thread-list .thread-row { flex-direction: column; justify-content: center; gap: 1px; min-height: var(--cedian-chrome-row-height, 30px); padding: 5px 8px; margin-bottom: 1px; }
 .cedian-thread-list .thread-row.on { background: var(--cedian-sel); }
 .cedian-thread-list .thread-row .line { display: flex; align-items: center; gap: calc(var(--cedian-chrome-gap, 4px) * 2); min-width: 0; }
-.cedian-thread-list .thread-row .title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cedian-thread-list .thread-row .title { flex: 1 1 auto; min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; line-height: 1.35; }
 .cedian-thread-list .thread-row .meta { padding-left: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--cedian-text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .cedian-thread-list .thread-row .note { flex: none; color: var(--cedian-text-muted); font-size: 12px; }
 .cedian-thread-list .g-needs .thread-row .note { color: var(--cedian-warn); }
@@ -34,3 +34,13 @@
 .cedian-thread-list .empty .action { white-space: nowrap; color: var(--cedian-text); }
 .cedian-thread-list .open-thread { flex: none; width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.5; opacity: 0; }
 .cedian-thread-list .thread-row:is(:hover, :focus-visible) .open-thread { opacity: 1; }
+
+/* A compact row gives its title the full line and keeps the state readable underneath. */
+@container threads (max-width: 240px) {
+  .cedian-thread-list .thread-row .line { display: grid; grid-template-columns: 8px minmax(0, 1fr) 12px; column-gap: 8px; row-gap: 2px; }
+  .cedian-thread-list .thread-row .dot { grid-column: 1; grid-row: 1; }
+  .cedian-thread-list .thread-row .title { grid-column: 2; grid-row: 1; }
+  .cedian-thread-list .thread-row .open-thread { grid-column: 3; grid-row: 1; }
+  .cedian-thread-list .thread-row .note { grid-column: 2; grid-row: 2; }
+  .cedian-thread-list .thread-row .note:empty { display: none; }
+}
