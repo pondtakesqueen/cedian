@@ -82,9 +82,13 @@ async function compactWorkbench(electron, window, theme) {
     await resize(width, 720);
     // Keep the pointer away from the divider and toolbar in the paired screenshots.
     await window.mouse.move(4, 710);
-    const initial = await geometry();
+    if (!before) {
+      // The compact contribution adjusts the editor after the native resize event.
+      await window.waitForFunction(() => document.querySelector(".cedian-agent-pane.live")?.offsetWidth >= 415, null, wait);
+    }
     await window.waitForFunction(() => document.getAnimations().every(animation =>
       animation.playState !== "running" || animation.effect?.getTiming().iterations === Infinity), null, wait);
+    const initial = await geometry();
     await window.screenshot({ path: join(output, `${theme}-${width}.png`), scale: "css", animations: "disabled" });
     await dragTerminal(initial.handle, 66);
     await window.mouse.move(4, 710);
