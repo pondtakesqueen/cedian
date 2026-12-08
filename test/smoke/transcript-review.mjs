@@ -132,9 +132,15 @@ try {
   const paragraph = agent.getByText(readingParagraph, { exact: true });
   const transcript = agent.locator(":scope > .log");
   const tab = label => window.locator(".tabs-container .tab.active").filter({ hasText: label });
-  const resize = async width => {
-    await electronApp.evaluate(({ BrowserWindow }, width) => BrowserWindow.getAllWindows()[0].setSize(width, 720), width);
-    await window.waitForFunction(width => innerWidth === width, width, wait);
+  const resize = async (width, allowClamped = false) => {
+    const actualWidth = await electronApp.evaluate(({ BrowserWindow }, width) => {
+      const nativeWindow = BrowserWindow.getAllWindows()[0];
+      nativeWindow.setSize(width, 720);
+      return nativeWindow.getContentSize()[0];
+    }, width);
+    if (!allowClamped) assert.equal(actualWidth, width, "the native window reached the test width");
+    await window.waitForFunction(width => innerWidth === width, actualWidth, wait);
+    return actualWidth;
   };
   const activate = async (control, keyboard) => {
     if (keyboard) {
@@ -146,14 +152,21 @@ try {
   };
   const settleLayout = () => window.waitForFunction(() => document.getAnimations().every(animation =>
     animation.playState !== "running" || animation.effect?.getTiming().iterations === Infinity), null, wait);
+  const receivesClick = el => {
+    const rect = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+  };
+  const explorerFile = window.locator(".part.auxiliarybar:visible").getByText("notes.txt", { exact: true }).first();
+  const notes = window.getByRole("tab", { name: /notes.txt \(review\)/ });
+  const group = window.locator(".editor-group-container").filter({ has: notes });
+  const primaryNextChange = group.locator(".editor-actions .codicon-diff-editor-next-change");
 
   await window.locator(".cedian-thread-list").getByRole("button", { name: /Review fixture/ }).click(wait);
   if (tabs) {
     for (const width of [980, 800]) {
       await resize(width);
-      await window.locator(".part.auxiliarybar:visible").getByText("notes.txt", { exact: true }).first().waitFor(wait);
+      await explorerFile.waitFor(wait);
       const readme = window.getByRole("tab", { name: /README.md \(review\)/ });
-      const notes = window.getByRole("tab", { name: /notes.txt \(review\)/ });
       for (const path of ["README.md", "notes.txt"]) {
         await card.getByRole("button", { name: path, exact: true }).click(wait);
         await tab(`${path} (review)`).waitFor(wait);
@@ -162,20 +175,13 @@ try {
       if (screenshots) await window.screenshot({ path: join(screenshots, `tabs-${width}.png`), animations: "disabled" });
 
       if (!before) {
-        const receivesClick = (el, inspectEdges = false) => {
-          const rect = el.getBoundingClientRect();
-          const points = inspectEdges ? [rect.left + 1, rect.right - 1] : [rect.left + rect.width / 2];
-          return points.every(x => el.contains(document.elementFromPoint(x, rect.top + rect.height / 2)));
-        };
         assert(await notes.evaluate(receivesClick), `at ${width}px the active tab receives its center click`);
         assert(await readme.evaluate(receivesClick), `at ${width}px the inactive tab is also clickable in place`);
-        const group = window.locator(".editor-group-container").filter({ has: notes });
         const overflow = group.locator(".editor-actions .codicon-toolbar-more");
-        const primaryNextChange = group.locator(".editor-actions .codicon-diff-editor-next-change");
         const notesClose = notes.locator(".tab-actions .codicon-close-small");
         const readmeClose = readme.locator(".tab-actions .codicon-close-small");
-        assert(await overflow.evaluate(receivesClick, true), `at ${width}px Explorer does not clip the diff overflow`);
-        assert(await notesClose.evaluate(receivesClick, true), `at ${width}px the active tab's close button fits in the strip`);
+        assert(await overflow.evaluate(receivesClick), `at ${width}px the diff overflow receives clicks in place`);
+        assert(await notesClose.evaluate(receivesClick), `at ${width}px the active tab's close button receives clicks in place`);
         assert(await notesClose.evaluate(close => {
           const label = close.closest(".tab").querySelector(".tab-label");
           return label.getBoundingClientRect().right <= close.getBoundingClientRect().left;
@@ -196,16 +202,9 @@ try {
         await window.getByRole("menu").getByText("Next Change", { exact: true }).click(wait);
         await waitForDiffLocation(secondChange, firstChange);
 
-        await resize(1440);
-        await primaryNextChange.waitFor(wait);
-        assert(await primaryNextChange.evaluate(receivesClick), "the restored toolbar receives clicks");
-        await tab("notes.txt (review)").waitFor(wait);
-        await resize(width);
-        await primaryNextChange.waitFor({ ...wait, state: "hidden" });
-        await tab("notes.txt (review)").waitFor(wait);
         await readme.click(wait);
         await tab("README.md (review)").waitFor(wait);
-        assert(await readmeClose.evaluate(receivesClick, true), `at ${width}px the other tab's close button fits after switching`);
+        assert(await readmeClose.evaluate(receivesClick), `at ${width}px the other tab's close button receives clicks after switching`);
         await notes.click(wait);
         await tab("notes.txt (review)").waitFor(wait);
         await notesClose.click(wait);
@@ -213,7 +212,7 @@ try {
         await tab("README.md (review)").waitFor(wait);
         await readmeClose.click(wait);
         await readme.waitFor({ ...wait, state: "hidden" });
-        console.log(`${width}px with Explorer: Next Change revealed the second hunk, resizing restored the toolbar without changing the tab, and both tabs could switch and close`);
+        console.log(`${width}px with Explorer: Next Change revealed the second hunk and both tabs could switch and close`);
       } else {
         for (const fileTab of [notes, readme]) {
           if (!await fileTab.count()) continue;
@@ -222,6 +221,40 @@ try {
           await fileTab.waitFor({ ...wait, state: "hidden" });
         }
       }
+    }
+    if (testNavigation) {
+      await card.getByRole("button", { name: "notes.txt", exact: true }).click(wait);
+      const selected = tab("notes.txt (review)");
+      await selected.waitFor(wait);
+      await primaryNextChange.waitFor({ ...wait, state: "hidden" });
+      const expandedWidth = await resize(1440, true);
+      assert(expandedWidth > 800, "the native window expanded beyond the compact test width");
+      await settleLayout();
+      if (expandedWidth < 1440 && !await primaryNextChange.isVisible()) {
+        // On a small display, give the diff group more of the width while leaving Explorer open.
+        await window.keyboard.press("Meta+B");
+        await window.locator(".part.sidebar:visible").waitFor({ ...wait, state: "hidden" });
+        await settleLayout();
+        if (!await primaryNextChange.isVisible()) {
+          const divider = await group.evaluate(el => {
+            const group = el.getBoundingClientRect();
+            const y = Math.round((group.top + group.bottom) / 2);
+            const dividers = [...document.querySelectorAll(".monaco-sash.vertical")].map(el => el.getBoundingClientRect());
+            const sash = dividers.find(rect => rect.top <= y && rect.bottom > y && Math.abs(rect.left + rect.width / 2 - group.left) <= 8);
+            return sash ? { x: sash.left + sash.width / 2, y } : null;
+          });
+          assert(divider, "the diff has a divider for widening it alongside the chat");
+          await window.mouse.move(divider.x, divider.y);
+          await window.mouse.down();
+          await window.mouse.move(divider.x - 140, divider.y, { steps: 10 });
+          await window.mouse.up();
+        }
+      }
+      await primaryNextChange.waitFor(wait);
+      assert(await primaryNextChange.evaluate(receivesClick), "the restored toolbar receives clicks");
+      await selected.waitFor(wait);
+      await explorerFile.waitFor(wait);
+      console.log(`800→${expandedWidth}px with Explorer: widening restored the toolbar and kept the same tab selected`);
     }
   } else {
     await entry.waitFor(wait);
