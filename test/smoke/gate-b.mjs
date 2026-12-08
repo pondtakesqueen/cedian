@@ -91,7 +91,7 @@ try {
   const review = pane.locator(".card.review");
   await review.waitFor({ timeout: 30_000 });
   log(`review: ${(await review.locator(".row").first().textContent()).trim()}`);
-  await review.getByRole("button", { name: "Open diff" }).click();
+  await review.getByRole("button", { name: "Review changes" }).click();
   await window.locator(".monaco-diff-editor, .multiDiffEditor").first().waitFor({ timeout: 30_000 });
   await shot(window, "3-review");
   const all = review.getByRole("button", { name: "Accept all" });

@@ -667,3 +667,26 @@
 	background-color: var(--cedian-focus-fill) !important;
 }
 .monaco-workbench .part.auxiliarybar > .title > .composite-bar-container { margin-left: -1px; margin-top: -1px; }
+
+/* Override the workbench's fit-tab sizing so two tabs can share a narrow diff group. */
+.monaco-workbench .part.editor > .content .editor-group-container > .title > .cedian-compact-diff-tabs .tabs-container > .tab:not(.sticky-compact) {
+	flex: 0 0 clamp(64px, 50%, 144px) !important;
+	min-width: 0 !important;
+}
+.monaco-workbench .part.editor > .content .editor-group-container > .title > .cedian-compact-diff-tabs .tabs-container > .tab.last-tab:not(.sticky-compact):not(.tab ~ .tab) {
+	flex-basis: min(100%, 144px) !important;
+}
+.monaco-workbench .part.editor > .content .editor-group-container > .title > .cedian-compact-diff-tabs .tab > .tab-label {
+	min-width: 0;
+	overflow: hidden;
+}
+.monaco-workbench .part.editor > .content .editor-group-container > .title > .cedian-compact-diff-tabs .tab:not(.sticky-compact) > .tab-label::before,
+.monaco-workbench .part.editor > .content .editor-group-container > .title > .cedian-compact-diff-tabs .tab:not(.sticky-compact) > .tab-label::after {
+	display: none;
+}
+.monaco-workbench .part.editor .cedian-compact-diff-tabs .editor-actions .codicon-toolbar-more {
+	opacity: 1;
+}
+.monaco-workbench .part.editor .cedian-compact-diff-tabs .editor-toolbars {
+	margin-inline-end: 4px;
+}
