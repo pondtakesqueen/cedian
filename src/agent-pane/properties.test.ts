@@ -113,6 +113,8 @@ describe("the log, drawn a change at a time", () => {
   }
 
   // Each notice reuses what was drawn (render.ts): what shows must be what a fresh draw shows.
+  // 2,400 histories drawn change by change: about 2 s on a Mac, over 5 s (vitest's default) on a
+  // busy CI runner (2026-12-09), so it gets room.
   it("shows after every change what drawing the thread from nothing shows", () => {
     for (let seed = 1; seed <= 40; seed++) {
       const view = new ItemsView(document);
@@ -121,7 +123,7 @@ describe("the log, drawn a change at a time", () => {
         expect(shape(view.root)).toEqual(shape(new ItemsView(document).update(list)));
       }
     }
-  });
+  }, 30_000);
 
   // An open Thinking or tool run snapped shut on the next token (fixed in 0684ef28).
   it("keeps what the person opened open while the thread changes after it", () => {
