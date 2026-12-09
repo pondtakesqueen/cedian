@@ -156,6 +156,13 @@ try {
     const rect = el.getBoundingClientRect();
     return el.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
   };
+  // What is drawn at an element's center instead of it, for a failure to name.
+  const coveredBy = el => {
+    const rect = el.getBoundingClientRect();
+    const top = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    const name = node => node ? `${node.tagName.toLowerCase()}.${[...node.classList].join(".")}` : "nothing";
+    return `${name(top)} in ${name(top?.parentElement)} (target ${Math.round(rect.left)},${Math.round(rect.top)} ${Math.round(rect.width)}x${Math.round(rect.height)}, window ${innerWidth}x${innerHeight})`;
+  };
   const explorerFile = window.locator(".part.auxiliarybar:visible").getByText("notes.txt", { exact: true }).first();
   const notes = window.getByRole("tab", { name: /notes.txt \(review\)/ });
   const group = window.locator(".editor-group-container").filter({ has: notes });
@@ -185,13 +192,22 @@ try {
       }
       if (screenshots) await window.screenshot({ path: join(screenshots, `tabs-${width}.png`), animations: "disabled" });
 
+      // The diff takes Explorer's width once it opens beside the chat. The compact layout sizes
+      // the parts on its next tick (compactWorkbench.ts schedules adjust()), not as an animation
+      // settleLayout sees, so wait for it before judging what receives a click: judged before,
+      // the toolbar can be mid-move (3 of the last 6 macos-smoke runs).
+      if (!before) {
+        await window.waitForFunction(() => (document.querySelector(".part.auxiliarybar")?.getBoundingClientRect().width ?? 0) <= 172, null, wait)
+          .catch(() => assert.fail(`at ${width}px the diff beside the chat did not take Explorer's width`));
+      }
+      await settleLayout();
       if (!before) {
         assert(await notes.evaluate(receivesClick), `at ${width}px the active tab receives its center click`);
         assert(await readme.evaluate(receivesClick), `at ${width}px the inactive tab is also clickable in place`);
         const overflow = group.locator(".editor-actions .codicon-toolbar-more");
         const notesClose = notes.locator(".tab-actions .codicon-close-small");
         const readmeClose = readme.locator(".tab-actions .codicon-close-small");
-        assert(await overflow.evaluate(receivesClick), `at ${width}px the diff overflow receives clicks in place`);
+        assert(await overflow.evaluate(receivesClick), `at ${width}px the diff overflow receives clicks in place; covered by ${await overflow.evaluate(coveredBy)}`);
         assert(await notesClose.evaluate(receivesClick), `at ${width}px the active tab's close button receives clicks in place`);
         assert(await notesClose.evaluate(close => {
           const label = close.closest(".tab").querySelector(".tab-label");
@@ -200,10 +216,6 @@ try {
         // Previous/Next Change stay on a compact toolbar with room for them beside the tabs
         // (980 px); in a narrower group (800 px) they join the other actions in the overflow.
         await waitForDiffLocation(firstChange, secondChange);
-        // The diff takes Explorer's width once it opens beside the chat.
-        await window.waitForFunction(() => (document.querySelector(".part.auxiliarybar")?.getBoundingClientRect().width ?? 0) <= 172, null, wait)
-          .catch(() => assert.fail(`at ${width}px the diff beside the chat did not take Explorer's width`));
-        await settleLayout();
         const diffGroupWidth = await group.evaluate(el => el.getBoundingClientRect().width);
         const arrows = await primaryNextChange.isVisible();
         assert.equal(arrows, diffGroupWidth >= 220, `at ${width}px (diff group ${Math.round(diffGroupWidth)}px) Previous/Next Change are on the toolbar only when the group has room`);
