@@ -11,7 +11,8 @@ export interface SettingsProblem {
 const AFTER = "Runs fail until it's fixed.";
 
 export function settingsProblem(raw: string): SettingsProblem {
-  const path = raw.match(/(\/\S*settings\.json)/)?.[1];
+  // The path can hold spaces (a home folder like "/Users/Jo Lee"): up to the first settings.json.
+  const path = raw.match(/(\/.*?settings\.json)/)?.[1];
   if (!path) return { message: `Cedian can't read cedia's settings: ${raw}. ${AFTER}` };
   if (raw.startsWith("`desktop` in ")) return { path, message: `settings.json can't be read: its "desktop" key isn't an object. ${AFTER}` };
   if (raw.endsWith("is not a JSON object")) return { path, message: `settings.json can't be read: it isn't a JSON object. ${AFTER}` };

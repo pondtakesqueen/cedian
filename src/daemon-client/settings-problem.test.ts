@@ -17,6 +17,13 @@ describe("settingsProblem", () => {
     expect(settingsProblem("/h/settings.json is not a JSON object").message).toBe("settings.json can't be read: it isn't a JSON object. Runs fail until it's fixed.");
   });
 
+  it("finds a file whose path has spaces in it", () => {
+    expect(settingsProblem("parsing /Users/Jo Lee/.cedia/settings.json: trailing comma at line 3 column 1")).toEqual({
+      path: "/Users/Jo Lee/.cedia/settings.json",
+      message: "settings.json can't be read (line 3, column 1): trailing comma. Runs fail until it's fixed.",
+    });
+  });
+
   it("passes on what it can't place", () => {
     expect(settingsProblem("reading the file: permission denied")).toEqual({
       message: "Cedian can't read cedia's settings: reading the file: permission denied. Runs fail until it's fixed.",
