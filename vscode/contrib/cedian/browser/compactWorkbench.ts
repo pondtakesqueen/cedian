@@ -101,7 +101,7 @@ export class CedianCompactWorkbench extends Disposable {
 	private sizeDiff(diff: IEditorGroup): void {
 		const main = this.groups.mainPart;
 		const explorer = this.layout.getSize(Parts.AUXILIARYBAR_PART);
-		const give = explorerGivesDiff(main.getSize(diff).width, explorer.width, EXPLORER_MINIMUM);
+		const give = explorerGivesDiff(this.layout.getSize(Parts.EDITOR_PART).width, explorer.width, EXPLORER_MINIMUM);
 		if (give > 0) {
 			this.layout.setSize(Parts.AUXILIARYBAR_PART, { width: explorer.width - give, height: explorer.height });
 		}
