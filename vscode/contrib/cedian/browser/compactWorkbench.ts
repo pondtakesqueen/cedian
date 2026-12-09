@@ -42,6 +42,11 @@ export class CedianCompactWorkbench extends Disposable {
 		const adjust = this._register(new RunOnceScheduler(() => this.adjust(), 0));
 		this._register(layout.onDidLayoutMainContainer(() => adjust.schedule()));
 		this._register(editors.onDidActiveEditorChange(() => adjust.schedule()));
+		// A diff opening beside the chat adds a group; the active editor can change before the
+		// group exists, and the window's size does not change (CI, 2026-12-09).
+		this._register(editors.onDidVisibleEditorsChange(() => adjust.schedule()));
+		this._register(groups.mainPart.onDidAddGroup(() => adjust.schedule()));
+		this._register(groups.mainPart.onDidRemoveGroup(() => adjust.schedule()));
 		adjust.schedule();
 	}
 

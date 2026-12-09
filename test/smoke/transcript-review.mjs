@@ -200,8 +200,13 @@ try {
         // Previous/Next Change stay on a compact toolbar with room for them beside the tabs
         // (980 px); in a narrower group (800 px) they join the other actions in the overflow.
         await waitForDiffLocation(firstChange, secondChange);
+        // The diff takes Explorer's width once it opens beside the chat.
+        await window.waitForFunction(() => (document.querySelector(".part.auxiliarybar")?.getBoundingClientRect().width ?? 0) <= 172, null, wait)
+          .catch(() => assert.fail(`at ${width}px the diff beside the chat did not take Explorer's width`));
+        await settleLayout();
+        const diffGroupWidth = await group.evaluate(el => el.getBoundingClientRect().width);
         const arrows = await primaryNextChange.isVisible();
-        if (width === 980) assert(arrows, "at 980px Previous/Next Change are on the diff toolbar");
+        assert.equal(arrows, diffGroupWidth >= 220, `at ${width}px (diff group ${Math.round(diffGroupWidth)}px) Previous/Next Change are on the toolbar only when the group has room`);
         if (arrows) {
           assert(await primaryNextChange.evaluate(receivesClick), `at ${width}px Next Change receives clicks`);
           await primaryNextChange.click(wait);
