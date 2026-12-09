@@ -62,7 +62,11 @@ pub fn watch_threads(shared: Shared) {
                     (slug, print)
                 })
                 .collect();
-            lock(&shared).threads_seen(prints);
+            {
+                let mut daemon = lock(&shared);
+                daemon.threads_seen(prints);
+                daemon.check_settings();
+            }
             Daemon::start_queued(&shared);
             Daemon::wake_schedules(&shared);
             Daemon::check_prs(&shared);

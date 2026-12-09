@@ -783,6 +783,7 @@ The agent pane in a phone's browser, so the owner can follow threads, answer the
 ### 8.4 Display levels (VS Code fork)
 - **Blocking / needs action** (protocol mismatch, not a git repo, root in use, version mismatch) → modal dialog (VS Code window.showErrorMessage, modal)
 - **Transient** (network timeout, browser closed before page opened, lost contact) → VS Code notification (non-modal, auto-dismiss)
+- **cedia's settings file can't be read** (`~/.cedia/settings.json` stops parsing, which fails every run) → an error notification that stays until the file reads again, with **Open settings.json**; the daemon looks each second and tells every window (decided 2026-12-09)
 - **Inline** (stale hunk, agent error, unverified, artifact draft/fix/storage errors) → inline in block/agent pane
 - Messages are English (§8.3); the UI is English throughout (owner, 2026-10-29). Thai text the person or the agent writes still renders and wraps natively (§9)
 
