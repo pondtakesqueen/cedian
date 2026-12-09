@@ -56,7 +56,7 @@ import { runInlineEdit } from './inlineEdit.js';
 import './lineComments.js';
 import { KEYBINDINGS, parseKey, withKeymap } from './keybindings/keybindings.js';
 import { CedianPanes } from './panes.js';
-import { CedianSettingsEditor, CedianSettingsInput } from './settingsEditor.js';
+import { CedianSettingsEditor, CedianSettingsInput, isSection } from './settingsEditor.js';
 import { CedianTabCompletion } from './tabCompletion.js';
 import { CedianWelcomeCheck } from './welcomeCheck.js';
 import { CedianNativeBrowser } from './nativeBrowser.js';
@@ -505,7 +505,13 @@ const COMMANDS: Record<string, (accessor: ServicesAccessor) => unknown> = {
 	'cedian.effortMenu': a => withPane(a, p => p.menu('effort')),
 	'cedian.stop': a => withPane(a, p => p.stop()),
 	'cedian.focusComposer': a => withPane(a, p => p.focusComposer()),
-	'cedian.settings': a => a.get(IEditorService).openEditor(new CedianSettingsInput(), { pinned: true }),
+	// With a page name (a failed run's button), Cedian Settings opens at that page.
+	'cedian.settings': async (a, page?: unknown) => {
+		const pane = await a.get(IEditorService).openEditor(new CedianSettingsInput(), { pinned: true });
+		if (pane instanceof CedianSettingsEditor && isSection(page)) {
+			pane.show(page);
+		}
+	},
 	'cedian.inlineEdit': a => runInlineEdit(a),
 };
 for (const [id, handler] of Object.entries(COMMANDS)) {

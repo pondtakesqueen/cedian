@@ -483,6 +483,10 @@ export type Block =
   | {
       cost_usd: number;
       evidence?: Evidence | null;
+      /**
+       * Why a run that ended in error did: cedia's cause and the provider's error code, which the pane turns into a sentence and one thing to do. Absent on a run that ended well.
+       */
+      failure?: Failure | null;
       kind: "result";
       subtype: ResultSubtype;
       text: string;
@@ -515,6 +519,37 @@ export type ImageMime = "image/png" | "image/jpeg" | "image/gif" | "image/webp";
  */
 export type EffectStatus =
   "completed" | "failed" | "denied" | "not_started" | "interrupted_safe" | "interrupted_unknown";
+/**
+ * `FailureCause`
+ *
+ * <details><summary>JSON schema</summary>
+ *
+ * ```json { "type": "string", "enum": [ "api_error", "privacy", "refusal", "empty_reply" ] } ``` </details>
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "FailureCause".
+ */
+export type FailureCause = "api_error" | "privacy" | "refusal" | "empty_reply";
+/**
+ * `AttemptErrorCode`
+ *
+ * <details><summary>JSON schema</summary>
+ *
+ * ```json { "type": "string", "enum": [ "rate_limit", "overloaded", "auth", "bad_request", "network", "timeout", "server", "context_length", "quota" ] } ``` </details>
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "AttemptErrorCode".
+ */
+export type AttemptErrorCode =
+  | "rate_limit"
+  | "overloaded"
+  | "auth"
+  | "bad_request"
+  | "network"
+  | "timeout"
+  | "server"
+  | "context_length"
+  | "quota";
 /**
  * `ResultSubtype`
  *
@@ -1858,6 +1893,22 @@ export interface Check {
   ms?: number | null;
   tail?: string | null;
   thread?: string | null;
+}
+/**
+ * `Failure`
+ *
+ * <details><summary>JSON schema</summary>
+ *
+ * ```json { "type": "object", "required": [ "cause" ], "properties": { "category": { "type": "string" }, "cause": { "$ref": "#/definitions/FailureCause" }, "code": { "$ref": "#/definitions/AttemptErrorCode" }, "status": { "type": "number" } } } ``` </details>
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "Failure".
+ */
+export interface Failure {
+  category?: string | null;
+  cause: FailureCause;
+  code?: AttemptErrorCode | null;
+  status?: number | null;
 }
 /**
  * A thread's changes from its first snapshot to its last.

@@ -1,6 +1,6 @@
 // Blocks grouped into what the agent pane draws (the prototype's conversation column): a run
 // of tool calls is one line, a handoff is a divider, a receipt sums up its checks.
-import type { ResultSubtype } from "../protocol/cedia.js";
+import type { Failure, ResultSubtype } from "../protocol/cedia.js";
 import type { Block, ToolCall } from "./block.js";
 import type { WorkBlock } from "./work.js";
 
@@ -42,6 +42,8 @@ export type Item =
       checks: Check[];
       /** Files the run changed; null when cedia sent no evidence, as a run that changed and checked nothing. */
       changed: number | null;
+      /** Why a run that ended in error did (failure.ts says it for a person); `verdict` is then the provider's raw words. */
+      failure?: Failure;
     };
 
 /**
@@ -158,6 +160,7 @@ export function items(blocks: (Block | WorkBlock)[], locate?: (block: Block, row
           costUsd: block.cost_usd,
           checks: (evidence?.checks ?? []).map((c) => ({ command: c.command, exitCode: c.exitCode })),
           changed: evidence ? evidence.changed.length : null,
+          ...(block.failure && block.subtype !== "success" ? { failure: block.failure } : {}),
         });
         break;
       }

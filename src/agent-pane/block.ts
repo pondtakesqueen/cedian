@@ -1,7 +1,7 @@
 // The agent pane's blocks as the daemon sends them (`cedian_agent::Block`, folded from cedia's
 // stream in Rust; `Notice::Blocks` on `cedian_wire`). Kept by hand next to the Rust types:
 // `isBlock` checks every recorded fixture's blocks, so a change on either side fails a test.
-import type { EffectStatus, Evidence, ImageRef, ResultSubtype } from "../protocol/cedia.js";
+import type { EffectStatus, Evidence, Failure, ImageRef, ResultSubtype } from "../protocol/cedia.js";
 
 export type ToolState =
   | { state: "requested" }
@@ -40,6 +40,8 @@ export type Block =
       turns: number;
       wall_ms: number | null;
       evidence: Evidence | null;
+      /** Why a run that ended in error did; absent on one that ended well. */
+      failure?: Failure;
     };
 
 const KEYS: Record<Block["kind"], string[]> = {
@@ -69,6 +71,7 @@ export function isBlock(value: unknown): value is Block {
   if (typeof kind !== "string" || !(kind in KEYS)) return false;
   const want = new Set(["kind", ...KEYS[kind as Block["kind"]]]);
   if (kind === "tool" && (value as { state?: unknown }).state === "done") want.add("status");
+  if (kind === "result" && "failure" in value) want.add("failure");
   const have = Object.keys(value);
   return have.length === want.size && have.every((key) => want.has(key));
 }

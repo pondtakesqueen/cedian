@@ -20,7 +20,12 @@ import { EditorInputCapabilities, IEditorOpenContext } from '../../../common/edi
 import { EditorInput } from '../../../common/editor/editorInput.js';
 import { IEditorGroup } from '../../../services/editor/common/editorGroupsService.js';
 import { ICedianDaemonService } from './daemonService.js';
-import { SettingsView } from './settings/settings-view.js';
+import { SECTIONS, SettingsView, type Section } from './settings/settings-view.js';
+
+/** Whether `value` names a page of Cedian Settings. */
+export function isSection(value: unknown): value is Section {
+	return SECTIONS.some(s => s.id === value);
+}
 
 /** Cedian's settings window (spec §7.1), in place of VS Code's settings UI. */
 export class CedianSettingsInput extends EditorInput {
@@ -83,6 +88,11 @@ export class CedianSettingsEditor extends EditorPane {
 			isGitRepo: path => this.fileService.exists(joinPath(URI.file(path), '.git')),
 		});
 		this.container.append(this.view.root);
+	}
+
+	/** Shows one page of the settings (a failed run's button opens Models or Safety). */
+	show(section: Section): void {
+		this.view?.show(section);
 	}
 
 	layout(dimension: Dimension): void {

@@ -99,6 +99,7 @@ export function createPaneHost(accessor: ServicesAccessor, folder: IWorkspaceFol
 		showProject: root => { commands.executeCommand('cedian.showProject', root).catch(() => { }); },
 		// The git pane follows the open thread; a folder git can't open just leaves it where it was.
 		showRepository: path => { showRepository(commands, scm, scmView, path).catch(() => { }); },
+		openSettings: page => { void commands.executeCommand('cedian.settings', page); },
 		openSourceControl: path => {
 			showRepository(commands, scm, scmView, path)
 				.then(() => commands.executeCommand('workbench.view.scm'))

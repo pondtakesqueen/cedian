@@ -184,6 +184,21 @@ describe("agent pane", () => {
     expect(root.querySelector(".receipt .stats")?.textContent).toBe("1 turn · 1s · $0.00");
   });
 
+  it("a run that failed says why in a sentence, offers one thing to do, and keeps the provider's words short", () => {
+    const raw = '{"type":"error","error":{"type":"permission_error","message":"Your subscription has ended. Renew at https://example.invalid/wrk_1."}}';
+    const drawn = items([
+      { kind: "user", text: "fix it", images: [] },
+      { kind: "result", subtype: "error_during_execution", text: raw, cost_usd: 0, turns: 1, wall_ms: 900, evidence: null, failure: { cause: "api_error", code: "quota", status: 403 } },
+    ] as never);
+    const receipt = drawn.find((i) => i.k === "receipt")!;
+    expect(itemLabel(receipt)).toBe("Run failed: Out of quota");
+    const root = renderItems(document, drawn);
+    expect(root.querySelector(".receipt.failed .ubadge")?.textContent).toBe("Out of quota");
+    expect(root.querySelector<HTMLElement>("[data-fail-act]")?.dataset.failAct).toBe("pick-model");
+    expect(root.querySelector(".fail-detail .m")?.textContent).toBe("Your subscription has ended.");
+    expect(root.textContent).not.toContain("wrk_1");
+  });
+
   it("explains an unverified badge on hover", () => {
     const receipt = { k: "receipt" as const, subtype: "success", verified: false, unverified: 2, verdict: "Fixed it.", turns: 3, seconds: 4, costUsd: 0.01, checks: [], changed: 2 };
     const badge = renderItems(document, [receipt as never]).querySelector<HTMLElement>(".ubadge")!;

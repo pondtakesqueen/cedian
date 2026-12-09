@@ -5,6 +5,7 @@ import type { Item, ToolRow } from "./items.js";
 import { anchorOf } from "./stick.js";
 import { markdown } from "./markdown.js";
 import { workedFor } from "./work.js";
+import { explainFailure } from "./failure.js";
 
 export function renderItems(doc: Document, items: Item[]): HTMLElement {
   return new ItemsView(doc).update(items);
@@ -315,6 +316,7 @@ function renderItem(doc: Document, item: Item): HTMLElement {
         disclosure.append(el(doc, "summary", "", "No changes"), stats);
         return disclosure;
       }
+      if (item.failure) return failureCard(doc, item, item.failure, stats);
       const card = el(doc, "div", item.verified ? "receipt" : "receipt unv");
       // The verdict gets its own line after the badge; the stats go under it, so a narrow pane
       // wraps neither (the stats once squeezed to a word a line, seen on the Mac at 419 px).
@@ -362,6 +364,7 @@ export function itemLabel(item: Item): string {
       return `${item.calls.length} tool ${item.calls.length === 1 ? "call" : "calls"}${state}`;
     }
     case "receipt":
+      if (item.failure) return `Run failed: ${explainFailure(item.failure, item.verdict).title}`;
       return `Run ended: ${item.verified ? "verified" : badge(item)}`;
   }
 }
@@ -373,6 +376,33 @@ function labelled(node: HTMLElement, item: Item): HTMLElement {
   if ("streaming" in item && item.streaming) node.setAttribute("aria-busy", "true");
   else node.removeAttribute("aria-busy");
   return node;
+}
+
+/**
+ * A run that ended in error: what happened in a sentence, the one thing to do as a button
+ * (`data-fail-act`, which the pane acts on), and the provider's own words under Details.
+ */
+function failureCard(doc: Document, item: Extract<Item, { k: "receipt" }>, failure: NonNullable<Extract<Item, { k: "receipt" }>["failure"]>, stats: HTMLElement): HTMLElement {
+  const f = explainFailure(failure, item.verdict);
+  const card = el(doc, "div", "receipt unv failed");
+  const head = el(doc, "div", "row rhead");
+  head.append(el(doc, "span", "ubadge bad", f.title), el(doc, "span", "verdict", f.sentence));
+  card.append(head);
+  if (f.action) {
+    const act = el(doc, "button", "btn", f.action.label) as HTMLButtonElement;
+    act.type = "button";
+    act.dataset.failAct = f.action.act;
+    const row = el(doc, "div", "row fail-acts");
+    row.append(act);
+    card.append(row);
+  }
+  if (f.detail) {
+    const details = el(doc, "details", "fail-detail small");
+    details.append(el(doc, "summary", "", "Details"), el(doc, "div", "m", f.detail));
+    card.append(details);
+  }
+  card.append(stats);
+  return card;
 }
 
 /** Why a receipt is not verified: how the run ended, or what its evidence left open. */
