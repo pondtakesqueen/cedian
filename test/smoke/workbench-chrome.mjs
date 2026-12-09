@@ -57,9 +57,17 @@ async function compactWorkbench(electron, window, theme) {
     };
   });
 
+  // The display can be shorter than the height asked for (the macOS CI runner's is), and the
+  // system then clamps it. The width is what these checks depend on, so it must be exact; the
+  // page is waited on at the size the window actually got.
   async function resize(width, height) {
-    await electron.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(...size), [width, height]);
-    await window.waitForFunction(([w, h]) => innerWidth === w && innerHeight === h, [width, height], wait);
+    const [actualWidth, actualHeight] = await electron.evaluate(({ BrowserWindow }, size) => {
+      const nativeWindow = BrowserWindow.getAllWindows()[0];
+      nativeWindow.setSize(...size);
+      return nativeWindow.getContentSize();
+    }, [width, height]);
+    assert.equal(actualWidth, width, "the native window reached the test width");
+    await window.waitForFunction(([w, h]) => innerWidth === w && innerHeight === h, [actualWidth, actualHeight], wait);
   }
 
   async function dragTerminal(handle, delta) {
