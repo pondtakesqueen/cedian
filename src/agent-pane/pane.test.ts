@@ -1272,6 +1272,9 @@ describe("agent pane, from the Mac gate", () => {
     side.pane.float();
     expect(side.pane.thread).toBe("t-side");
     expect(side.pane.sideSource()).toBeUndefined();
+    // The thread list asks which pane to steer: never the side chat.
+    expect(side.pane.isSide).toBe(true);
+    expect(pane.isSide).toBe(false);
     void sent; void last;
   });
 

@@ -33,7 +33,9 @@ export const THREADS_VIEW_ID = 'workbench.view.cedian.threads.list';
 /** The agent in the middle (the prototype's): the agent editor in the main window's editor area. */
 export function centerPane(): AgentPane | undefined {
 	const editors = mainWindow.document.querySelector('.part.editor');
-	return [...CedianPanes.all].reverse().find(p => editors?.contains(p.root));
+	// Not a side chat floating over the editor area: it stays on its own thread, and with focus in
+	// it the list's New thread and picked threads went to it and did nothing.
+	return [...CedianPanes.all].reverse().find(p => !p.isSide && editors?.contains(p.root));
 }
 
 /**
