@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { generateUuid } from '../../../../base/common/uuid.js';
+import { Schemas } from '../../../../base/common/network.js';
 import { URI } from '../../../../base/common/uri.js';
 import { isCodeEditor } from '../../../../editor/browser/editorBrowser.js';
 import { Range } from '../../../../editor/common/core/range.js';
@@ -77,7 +78,9 @@ export async function runInlineEdit(accessor: ServicesAccessor): Promise<void> {
 	const proposal = modelService.createModel(
 		proposedText(text, selection, result.replacement),
 		{ languageId: model.getLanguageId(), onDidChange: () => ({ dispose() { } }) },
-		URI.from({ scheme: 'cedian-proposed', path: model.uri.path, query: id }),
+		// An in-memory model: the diff editor resolves it from the model service. A scheme of its own
+		// had no content provider, so the diff failed to open ("could not be opened", walk 2026-12-09).
+		URI.from({ scheme: Schemas.inMemory, path: `/cedian-proposed${model.uri.path}`, query: id }),
 	);
 	await editorService.openEditor({
 		original: { resource: model.uri },

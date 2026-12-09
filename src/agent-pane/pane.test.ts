@@ -278,8 +278,8 @@ describe("agent pane", () => {
     const review: Review = { files: [{ path: "src/a.ts", added: 1, removed: 0, binary: false, hunks: [] }] };
     emit({ kind: "review", thread: "t-1", review });
     type(pane, "/code-review");
-    // The first Enter takes the completion, the second sends.
-    enter(pane);
+    // Typed out in full, one Enter sends it (taking the completion would change nothing).
+    expect(pane.root.querySelector(".popup .opt")).not.toBeNull();
     enter(pane);
     expect(last()).toEqual({ op: "code_review", cwd: "/r", thread: "t-1" });
     expect(pane.composer.value).toBe("");
