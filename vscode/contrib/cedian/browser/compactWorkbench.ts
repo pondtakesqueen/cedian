@@ -11,7 +11,7 @@ import { IEditorGroup, IEditorGroupsService } from '../../../services/editor/com
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { IWorkbenchLayoutService, Parts } from '../../../services/layout/browser/layoutService.js';
 import { CedianAgentInput } from './agentEditor.js';
-import { COMPACT_WINDOW_WIDTH, CompactSituation, diffWidthBesideChat, explorerGivesDiff, INITIAL_COMPACT_STATE, nextCompactStep, PREFERRED_CHAT_WIDTH } from '../common/compactLayout.js';
+import { COMPACT_WINDOW_WIDTH, CompactSituation, diffWidthBesideChat, explorerGivesDiff, INITIAL_COMPACT_STATE, nextCompactStep, PREFERRED_CHAT_WIDTH, PREFERRED_DIFF_WIDTH, widthsBack } from '../common/compactLayout.js';
 
 /** Explorer's minimum width (VS Code's auxiliary bar). */
 const EXPLORER_MINIMUM = 170;
@@ -33,6 +33,10 @@ export class CedianCompactWorkbench extends Disposable {
 	private threadsWidth: number | undefined;
 	/** The side panes' widths while the window was last wide, which widening it again gives back. */
 	private readonly wideWidths = new Map<Parts.SIDEBAR_PART | Parts.AUXILIARYBAR_PART, number>();
+	/** Widths still to give back: the window got wide again, but not yet wide enough for all of them. */
+	private regrowing = false;
+	/** The window's width at the last layout, so panes grow back only as the window does. */
+	private lastWidth = 0;
 
 	constructor(
 		@IWorkbenchLayoutService private readonly layout: IWorkbenchLayoutService,
@@ -77,9 +81,19 @@ export class CedianCompactWorkbench extends Disposable {
 		}
 		const step = nextCompactStep(this.state, width, current?.situation);
 		this.state = step.state;
+		const widened = width > this.lastWidth;
+		this.lastWidth = width;
 		if (step.restore) {
-			this.restoreWide();
-		} else if (width > COMPACT_WINDOW_WIDTH) {
+			this.regrowing = true;
+		}
+		if (width <= COMPACT_WINDOW_WIDTH) {
+			this.regrowing = false;
+		} else if (this.regrowing) {
+			// Only as the window widens: a pane the person drags narrower meanwhile stays put.
+			if (widened || step.restore) {
+				this.regrowing = !this.restoreWide(current?.situation === 'chat-diff');
+			}
+		} else {
 			this.rememberWide();
 		}
 		if (step.adjust === 'chat') {
@@ -99,20 +113,25 @@ export class CedianCompactWorkbench extends Disposable {
 	}
 
 	/**
-	 * The window is wide again after a compact layout narrowed the side panes: they get their wide
-	 * widths back, so narrowing and widening leaves the window as it was (spec, Compact workbench).
-	 * A pane wider now than it was (dragged wider while compact) keeps its width.
+	 * The window is wide again after a compact layout narrowed the side panes: they grow back toward
+	 * their wide widths out of what the chat (and a diff beside it) can spare, so narrowing and
+	 * widening leaves the window as it was (spec, Compact workbench) without squeezing a window just
+	 * past the compact range. A pane wider now than it was (dragged wider while compact) keeps its
+	 * width. True when every pane has its wide width back.
 	 */
-	private restoreWide(): void {
-		for (const [part, width] of this.wideWidths) {
-			if (!this.layout.isVisible(part)) {
-				continue;
+	private restoreWide(diff: boolean): boolean {
+		const parts = ([Parts.SIDEBAR_PART, Parts.AUXILIARYBAR_PART] as const)
+			.filter(part => this.wideWidths.has(part) && this.layout.isVisible(part));
+		const sizes = parts.map(part => this.layout.getSize(part));
+		const keep = PREFERRED_CHAT_WIDTH + (diff ? PREFERRED_DIFF_WIDTH : 0);
+		const back = widthsBack(this.layout.getSize(Parts.EDITOR_PART).width, keep,
+			parts.map((part, i) => ({ now: sizes[i].width, wide: this.wideWidths.get(part)! })));
+		parts.forEach((part, i) => {
+			if (back[i] > sizes[i].width) {
+				this.layout.setSize(part, { width: back[i], height: sizes[i].height });
 			}
-			const current = this.layout.getSize(part);
-			if (current.width < width) {
-				this.layout.setSize(part, { width, height: current.height });
-			}
-		}
+		});
+		return parts.every((part, i) => back[i] >= this.wideWidths.get(part)!);
 	}
 
 	/** The chat alone: take what it needs from Explorer first, then from the threads list. */

@@ -64,3 +64,18 @@ export function explorerGivesDiff(diffWidth: number, explorerWidth: number, expl
 export function diffWidthBesideChat(editorWidth: number, diffWidth: number): number {
 	return Math.max(diffWidth, Math.min(PREFERRED_DIFF_WIDTH, editorWidth - MIN_CHAT_BESIDE_DIFF));
 }
+
+/**
+ * The widths the side panes get back as the window widens after a compact layout: each grows
+ * toward its wide width, threads list first (the compact layout took from Explorer first), but
+ * only out of what the editors have beyond `keep` (the chat, and a diff beside it), so a window
+ * just past the compact range isn't squeezed. Returns the new widths, in `panes` order.
+ */
+export function widthsBack(editorWidth: number, keep: number, panes: readonly { now: number; wide: number }[]): number[] {
+	let spare = Math.max(0, editorWidth - keep);
+	return panes.map(({ now, wide }) => {
+		const grow = Math.min(Math.max(0, wide - now), spare);
+		spare -= grow;
+		return now + grow;
+	});
+}
