@@ -91,7 +91,7 @@ export class CedianCompactWorkbench extends Disposable {
 		} else if (this.regrowing) {
 			// Only as the window widens: a pane the person drags narrower meanwhile stays put.
 			if (widened || step.restore) {
-				this.regrowing = !this.restoreWide(current?.situation === 'chat-diff');
+				this.regrowing = !this.restoreWide(width, current?.situation === 'chat-diff');
 			}
 		} else {
 			this.rememberWide();
@@ -119,12 +119,18 @@ export class CedianCompactWorkbench extends Disposable {
 	 * past the compact range. A pane wider now than it was (dragged wider while compact) keeps its
 	 * width. True when every pane has its wide width back.
 	 */
-	private restoreWide(diff: boolean): boolean {
+	private restoreWide(windowWidth: number, diff: boolean): boolean {
 		const parts = ([Parts.SIDEBAR_PART, Parts.AUXILIARYBAR_PART] as const)
 			.filter(part => this.wideWidths.has(part) && this.layout.isVisible(part));
 		const sizes = parts.map(part => this.layout.getSize(part));
 		const keep = PREFERRED_CHAT_WIDTH + (diff ? PREFERRED_DIFF_WIDTH : 0);
-		const back = widthsBack(this.layout.getSize(Parts.EDITOR_PART).width, keep,
+		// The editors' width from the window's: right after a resize the editor part can still have
+		// its old size (it did on the CI runner, 1440→800→1440 gave nothing back), while the side
+		// panes keep theirs through a resize.
+		const sides = ([Parts.ACTIVITYBAR_PART, Parts.SIDEBAR_PART, Parts.AUXILIARYBAR_PART] as const)
+			.filter(part => this.layout.isVisible(part))
+			.reduce((sum, part) => sum + this.layout.getSize(part).width, 0);
+		const back = widthsBack(windowWidth - sides, keep,
 			parts.map((part, i) => ({ now: sizes[i].width, wide: this.wideWidths.get(part)! })));
 		parts.forEach((part, i) => {
 			if (back[i] > sizes[i].width) {
