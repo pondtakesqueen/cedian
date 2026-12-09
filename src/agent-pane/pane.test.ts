@@ -1275,6 +1275,46 @@ describe("agent pane, from the Mac gate", () => {
     void sent; void last;
   });
 
+  it("as a side chat it offers nothing that writes: no Accept, Reject, Commit or PR", () => {
+    const { pane, emit } = setup({ sideChat: () => {} });
+    emit({ kind: "threads", cwd: "/r", threads: [info({})] });
+    pane.openThread("t-1");
+    const side = setup({ sideChat: () => {} });
+    side.pane.side("t-side", pane.sideSource()!);
+    // The copy carries the thread's changes as they stood.
+    const review: Review = { files: [{ path: "src/a.ts", added: 2, removed: 1, binary: false, hunks: [{ id: "h1", header: "@@ -1 +1,2 @@", lines: ["-a", "+b", "+c"], new_start: 1, path: "src/a.ts", state: "pending" }] }] };
+    side.emit({ kind: "review", thread: "t-side", review });
+    for (const write of ["Accept all", "Accept", "Reject", "Commit", "Review changes", "Open PR"]) expect(buttons(side.pane.root, write)).toEqual([]);
+    expect(side.pane.root.querySelector(".review")).toBeNull();
+    expect(side.pane.root.querySelector(".ship")).toBeNull();
+    // Nor by its keys (⇧⌘D, Open Review in New Window): the review editor accepts and rejects in the files.
+    const reviews: string[] = [];
+    const keyed = setup({ sideChat: () => {}, openReview: (t: string) => reviews.push(t), openReviewWindow: (t: string) => reviews.push(t) });
+    keyed.pane.side("t-side", pane.sideSource()!);
+    keyed.emit({ kind: "review", thread: "t-side", review });
+    keyed.pane.toggleReview();
+    keyed.pane.popOutReview();
+    expect(reviews).toEqual([]);
+    // The thread it is beside still offers them.
+    emit({ kind: "review", thread: "t-1", review });
+    expect(buttons(pane.root, "Accept all")).toHaveLength(1);
+  });
+
+  it("says when it moves to another thread, so a side chat on the old one can close", () => {
+    const { pane, emit } = setup();
+    emit({ kind: "threads", cwd: "/r", threads: [info({}), info({ id: "t-2", title: "Other" })] });
+    const told: (string | undefined)[] = [];
+    const off = pane.onThread(t => told.push(t));
+    pane.openThread("t-1");
+    pane.openThread("t-1");
+    emit({ kind: "threads", cwd: "/r", threads: [info({}), info({ id: "t-2", title: "Other" })] });
+    pane.openThread("t-2");
+    pane.newThread();
+    off();
+    pane.openThread("t-1");
+    expect(told).toEqual(["t-1", "t-2", undefined]);
+  });
+
   it("offers no pop-out where the host has none, as in a pane already popped out", () => {
     const { pane, emit } = setup();
     emit({ kind: "threads", cwd: "/r", threads: [info({})] });

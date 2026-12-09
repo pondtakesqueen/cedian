@@ -285,3 +285,27 @@ export function nativePageShown(box: Box, window: Size, stashed: boolean): boole
   if (stashed) return false;
   return box.width >= 1 && box.height >= 1 && box.left + box.width > 0 && box.top + box.height > 0 && box.left < window.width && box.top < window.height;
 }
+
+/**
+ * Where a block of `size` floats so it covers none of `avoid` (the composer it is asked beside):
+ * the first corner of `prefer` where it fits whole, else the corner that leaves it tallest,
+ * cut down to clear them, never under the least height. With no such corner, `prefer[0]` as is.
+ */
+export function clearOf(size: Size, frame: Size, avoid: readonly Rect[], prefer: readonly Corner[] = CORNERS): { corner: Corner; size: Size } {
+  const hits = (a: Rect) => avoid.some((r) => { const o = overlap(a, r); return o.width > 0 && o.height > 0; });
+  for (const corner of prefer) {
+    if (!hits(place({ corner }, size, frame))) return { corner, size };
+  }
+  let best: { corner: Corner; size: Size } | undefined;
+  for (const corner of prefer) {
+    const { x, width } = place({ corner }, size, frame);
+    const across = avoid.filter((r) => Math.min(x + width, r.x + r.width) > Math.max(x, r.x));
+    const height = isBottom(corner)
+      ? frame.height - 2 * GAP - Math.max(0, ...across.map((r) => r.y + r.height))
+      : Math.min(frame.height, ...across.map((r) => r.y)) - 2 * GAP;
+    if (height < PIP_MIN.height || height <= (best?.size.height ?? 0)) continue;
+    const cut = { width: size.width, height: Math.min(height, size.height) };
+    if (!hits(place({ corner }, cut, frame))) best = { corner, size: cut };
+  }
+  return best ?? { corner: prefer[0] ?? "br", size };
+}
