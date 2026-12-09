@@ -199,6 +199,7 @@ impl Transcript {
             turns: result.num_turns as u32,
             wall_ms: result.timing.as_ref().map(|t| t.wall_ms),
             evidence: result.evidence.clone(),
+            failure: result.failure.clone(),
         });
     }
 

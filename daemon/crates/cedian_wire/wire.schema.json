@@ -1,6 +1,21 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "definitions": {
+    "AttemptErrorCode": {
+      "description": "`AttemptErrorCode`\n\n<details><summary>JSON schema</summary>\n\n```json { \"type\": \"string\", \"enum\": [ \"rate_limit\", \"overloaded\", \"auth\", \"bad_request\", \"network\", \"timeout\", \"server\", \"context_length\", \"quota\" ] } ``` </details>",
+      "enum": [
+        "rate_limit",
+        "overloaded",
+        "auth",
+        "bad_request",
+        "network",
+        "timeout",
+        "server",
+        "context_length",
+        "quota"
+      ],
+      "type": "string"
+    },
     "Block": {
       "description": "The daemon sends blocks to the window as they are (`cedian_wire::Notice::Blocks`), tagged by `kind`.",
       "oneOf": [
@@ -246,6 +261,17 @@
                   "type": "null"
                 }
               ]
+            },
+            "failure": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/Failure"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Why a run that ended in error did: cedia's cause and the provider's error code, which the pane turns into a sentence and one thing to do. Absent on a run that ended well."
             },
             "kind": {
               "enum": [
@@ -1294,6 +1320,51 @@
         "unverified"
       ],
       "type": "object"
+    },
+    "Failure": {
+      "description": "`Failure`\n\n<details><summary>JSON schema</summary>\n\n```json { \"type\": \"object\", \"required\": [ \"cause\" ], \"properties\": { \"category\": { \"type\": \"string\" }, \"cause\": { \"$ref\": \"#/definitions/FailureCause\" }, \"code\": { \"$ref\": \"#/definitions/AttemptErrorCode\" }, \"status\": { \"type\": \"number\" } } } ``` </details>",
+      "properties": {
+        "category": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cause": {
+          "$ref": "#/definitions/FailureCause"
+        },
+        "code": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/AttemptErrorCode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "cause"
+      ],
+      "type": "object"
+    },
+    "FailureCause": {
+      "description": "`FailureCause`\n\n<details><summary>JSON schema</summary>\n\n```json { \"type\": \"string\", \"enum\": [ \"api_error\", \"privacy\", \"refusal\", \"empty_reply\" ] } ``` </details>",
+      "enum": [
+        "api_error",
+        "privacy",
+        "refusal",
+        "empty_reply"
+      ],
+      "type": "string"
     },
     "FileReview": {
       "properties": {

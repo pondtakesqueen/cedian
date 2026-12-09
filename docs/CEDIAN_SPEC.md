@@ -784,6 +784,7 @@ The agent pane in a phone's browser, so the owner can follow threads, answer the
 - **Blocking / needs action** (protocol mismatch, not a git repo, root in use, version mismatch) → modal dialog (VS Code window.showErrorMessage, modal)
 - **Transient** (network timeout, browser closed before page opened, lost contact) → VS Code notification (non-modal, auto-dismiss)
 - **Inline** (stale hunk, agent error, unverified, artifact draft/fix/storage errors) → inline in block/agent pane
+  - A run that ended in error (decided 2026-12-09): its receipt says what happened in one sentence from cedia's `failure` (cause and provider error code), offers at most one action (Open Models settings for auth, Open Safety settings for privacy, Choose another model for quota, rate limit, overload, context length and bad request; none where sending again is the fix), and keeps the provider's message under Details, cut to its words with any sentence holding a link dropped.
 - Messages are English (§8.3); the UI is English throughout (owner, 2026-10-29). Thai text the person or the agent writes still renders and wraps natively (§9)
 
 ### 8.6 Artifact errors (recovered, local-mapped; English)

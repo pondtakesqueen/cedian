@@ -1,6 +1,6 @@
 //! What the agent pane draws, one block per thing the person reads.
 
-use cedian_protocol::{EffectStatus, Evidence, ImageRef, ResultSubtype};
+use cedian_protocol::{EffectStatus, Evidence, Failure, ImageRef, ResultSubtype};
 use serde::{Deserialize, Serialize};
 
 /// The daemon sends blocks to the window as they are (`cedian_wire::Notice::Blocks`), tagged by
@@ -40,6 +40,10 @@ pub enum Block {
         /// How long the run took, from its timing.
         wall_ms: Option<f64>,
         evidence: Option<Evidence>,
+        /// Why a run that ended in error did: cedia's cause and the provider's error code, which
+        /// the pane turns into a sentence and one thing to do. Absent on a run that ended well.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        failure: Option<Failure>,
     },
 }
 

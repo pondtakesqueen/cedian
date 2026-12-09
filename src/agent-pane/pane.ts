@@ -99,6 +99,8 @@ export interface PaneHost {
   showProject?(root: string): void;
   /** Opens the Source Control view on this folder, for what the Git card does not do. */
   openSourceControl?(path: string): void;
+  /** Cedian Settings at a page: where a failed run's button sends the person (failure.ts). */
+  openSettings?(page: "models" | "safety"): void;
 }
 
 /** What cedia shows a model (`ImageMime`). */
@@ -324,6 +326,13 @@ export class AgentPane {
       const r = approveApp(this.desktop, app);
       if (!("error" in r)) this.wire.request({ op: "set_desktop", key: "computer", value: r });
     });
+    // A failed run's one thing to do (failure.ts).
+    this.log.addEventListener("click", (e) => {
+      const act = (e.target as HTMLElement | null)?.closest<HTMLElement>("[data-fail-act]")?.dataset.failAct;
+      if (act === "settings-models") this.host.openSettings?.("models");
+      else if (act === "settings-safety") this.host.openSettings?.("safety");
+      else if (act === "pick-model") this.pickModel();
+    });
     // Edit and Rewind on a message that started a run.
     this.log.addEventListener("click", (e) => {
       const act = (e.target as HTMLElement | null)?.closest<HTMLElement>("[data-act]");
@@ -453,6 +462,18 @@ export class AgentPane {
     if (!path || path === this.repository || !this.host.showRepository) return;
     this.repository = path;
     this.host.showRepository(path);
+  }
+
+  /** Opens the composer's model picker, for a failed run's "Choose another model". */
+  private pickModel(): void {
+    const chip = this.root.querySelector<HTMLSelectElement>('select[data-chip="model"]');
+    if (!chip) return;
+    chip.focus();
+    try {
+      chip.showPicker();
+    } catch {
+      // Not shown from here (no user gesture, or an older engine): focused is enough.
+    }
   }
 
   /** The open thread, for a side chat on it: its id, title and folder; none for a new thread. */
