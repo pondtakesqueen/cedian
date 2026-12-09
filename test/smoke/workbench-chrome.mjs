@@ -265,11 +265,18 @@ for (const theme of ["dark", "light"]) {
       const split = actions.locator(".codicon-split-horizontal:visible").first();
       const kill = actions.locator(".codicon-trash:visible").first();
       await window.keyboard.press("Tab");
-      await split.focus();
-      const focusRing = await split.evaluate(node => {
-        const style = getComputedStyle(node);
-        return [style.outlineWidth, style.outlineStyle];
-      });
+      // The terminal's action bar can redraw between focus and the read, leaving the handle on a
+      // detached node whose style is empty (CI, 2026-12-09): read the focused, connected button.
+      let focusRing;
+      for (let tries = 0; tries < 20 && !focusRing; tries++) {
+        if (tries) await window.waitForTimeout(100);
+        await split.focus();
+        focusRing = await split.evaluate(node => {
+          if (!node.isConnected || node !== document.activeElement) return undefined;
+          const style = getComputedStyle(node);
+          return [style.outlineWidth, style.outlineStyle];
+        });
+      }
       assert.deepEqual(focusRing, ["2px", "solid"], "Terminal session commands use the shared focus ring");
       const groupSurface = await actions.locator(".action-item:has(> .codicon-split-horizontal)").evaluate(node => getComputedStyle(node).backgroundColor);
       assert.notEqual(groupSurface, "rgba(0, 0, 0, 0)", "the session commands form a visible group");

@@ -48,12 +48,14 @@ export function nextCompactStep(state: CompactState, width: number, situation: C
 }
 
 /**
- * How many pixels Explorer gives a diff beside the chat: what the diff needs to reach
- * PREFERRED_DIFF_WIDTH, no more than Explorer has above its minimum. The threads list keeps its
- * width; the diff takes Explorer's.
+ * How many pixels Explorer gives a diff beside the chat: what the editor part needs to hold
+ * MIN_CHAT_BESIDE_DIFF and PREFERRED_DIFF_WIDTH side by side, no more than Explorer has above its
+ * minimum. It reads the editor part's width, not the new diff group's: a group just split off
+ * can report its size before the grid has laid it out, and a stale wide size gave nothing
+ * (main's macos-smoke, 2026-12-09). The threads list keeps its width; the diff takes Explorer's.
  */
-export function explorerGivesDiff(diffWidth: number, explorerWidth: number, explorerMinimum: number): number {
-	const needed = PREFERRED_DIFF_WIDTH - diffWidth;
+export function explorerGivesDiff(editorWidth: number, explorerWidth: number, explorerMinimum: number): number {
+	const needed = MIN_CHAT_BESIDE_DIFF + PREFERRED_DIFF_WIDTH - editorWidth;
 	return Math.max(0, Math.min(needed, explorerWidth - explorerMinimum));
 }
 
