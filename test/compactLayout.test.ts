@@ -25,6 +25,16 @@ describe("compact layout", () => {
   it("sizes afresh after the window was wide again", () => {
     expect(run([[1000, "chat"], [1440, "chat"], [980, "chat"]])).toEqual(["chat", undefined, "chat"]);
   });
+  it("asks for the wide widths back once when the window is wide again after a sized layout", () => {
+    let state: CompactState = INITIAL_COMPACT_STATE;
+    const restores = ([[1440, "chat"], [1000, "chat"], [1440, "chat"], [1500, "chat"], [1000, undefined], [1440, undefined]] as const).map(([width, situation]) => {
+      const step = nextCompactStep(state, width, situation);
+      state = step.state;
+      return step.restore ?? false;
+    });
+    // Never wide-to-wide, and not after a compact moment that sized nothing.
+    expect(restores).toEqual([false, false, true, false, false, false]);
+  });
   it("treats the compact boundary as compact", () => {
     expect(run([[COMPACT_WINDOW_WIDTH, "chat"], [COMPACT_WINDOW_WIDTH + 1, "chat"]])).toEqual(["chat", undefined]);
   });

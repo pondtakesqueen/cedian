@@ -11,7 +11,7 @@ import { IEditorGroup, IEditorGroupsService } from '../../../services/editor/com
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { IWorkbenchLayoutService, Parts } from '../../../services/layout/browser/layoutService.js';
 import { CedianAgentInput } from './agentEditor.js';
-import { CompactSituation, diffWidthBesideChat, explorerGivesDiff, INITIAL_COMPACT_STATE, nextCompactStep, PREFERRED_CHAT_WIDTH } from '../common/compactLayout.js';
+import { COMPACT_WINDOW_WIDTH, CompactSituation, diffWidthBesideChat, explorerGivesDiff, INITIAL_COMPACT_STATE, nextCompactStep, PREFERRED_CHAT_WIDTH } from '../common/compactLayout.js';
 
 /** Explorer's minimum width (VS Code's auxiliary bar). */
 const EXPLORER_MINIMUM = 170;
@@ -31,6 +31,8 @@ export class CedianCompactWorkbench extends Disposable {
 	private state = INITIAL_COMPACT_STATE;
 	/** The threads list's width while the chat was alone, which a diff beside it keeps. */
 	private threadsWidth: number | undefined;
+	/** The side panes' widths while the window was last wide, which widening it again gives back. */
+	private readonly wideWidths = new Map<Parts.SIDEBAR_PART | Parts.AUXILIARYBAR_PART, number>();
 
 	constructor(
 		@IWorkbenchLayoutService private readonly layout: IWorkbenchLayoutService,
@@ -75,10 +77,41 @@ export class CedianCompactWorkbench extends Disposable {
 		}
 		const step = nextCompactStep(this.state, width, current?.situation);
 		this.state = step.state;
+		if (step.restore) {
+			this.restoreWide();
+		} else if (width > COMPACT_WINDOW_WIDTH) {
+			this.rememberWide();
+		}
 		if (step.adjust === 'chat') {
 			this.sizeChat();
 		} else if (step.adjust === 'chat-diff' && current?.diff) {
 			this.sizeDiff(current.diff);
+		}
+	}
+
+	/** The side panes' widths in a wide window, as the person left them. */
+	private rememberWide(): void {
+		for (const part of [Parts.SIDEBAR_PART, Parts.AUXILIARYBAR_PART] as const) {
+			if (this.layout.isVisible(part)) {
+				this.wideWidths.set(part, this.layout.getSize(part).width);
+			}
+		}
+	}
+
+	/**
+	 * The window is wide again after a compact layout narrowed the side panes: they get their wide
+	 * widths back, so narrowing and widening leaves the window as it was (spec, Compact workbench).
+	 * A pane wider now than it was (dragged wider while compact) keeps its width.
+	 */
+	private restoreWide(): void {
+		for (const [part, width] of this.wideWidths) {
+			if (!this.layout.isVisible(part)) {
+				continue;
+			}
+			const current = this.layout.getSize(part);
+			if (current.width < width) {
+				this.layout.setSize(part, { width, height: current.height });
+			}
 		}
 	}
 

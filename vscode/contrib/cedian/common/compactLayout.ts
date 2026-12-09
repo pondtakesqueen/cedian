@@ -30,15 +30,16 @@ export const INITIAL_COMPACT_STATE: CompactState = { adjustedFor: undefined };
  * it starts: the window narrows into the compact range, or the editors become another compact
  * situation (a diff opens beside the chat, or closes). Later width changes inside the range
  * keep what the person dragged; a layout outside the range forgets, so narrowing again sizes it
- * afresh. A moment with no situation (Explorer hidden, another editor in front) changes nothing.
+ * afresh, and the first one after a sized layout asks for the wide widths back (`restore`). A moment with no situation (Explorer hidden, another editor in front) changes nothing.
  * Tested in test/compactLayout.test.ts.
  */
-export function nextCompactStep(state: CompactState, width: number, situation: CompactSituation | undefined): { state: CompactState; adjust: CompactSituation | undefined } {
+export function nextCompactStep(state: CompactState, width: number, situation: CompactSituation | undefined): { state: CompactState; adjust: CompactSituation | undefined; restore?: true } {
 	if (width === 0) {
 		return { state, adjust: undefined };
 	}
 	if (width > COMPACT_WINDOW_WIDTH) {
-		return { state: INITIAL_COMPACT_STATE, adjust: undefined };
+		// Wide again after a compact layout was sized: the panes go back to their wide widths.
+		return state.adjustedFor === undefined ? { state, adjust: undefined } : { state: INITIAL_COMPACT_STATE, adjust: undefined, restore: true };
 	}
 	if (situation === undefined || state.adjustedFor === situation) {
 		return { state, adjust: undefined };

@@ -81,10 +81,19 @@ async function compactWorkbench(electron, window, theme) {
 
   await resize(1440, 900);
   const wideTerminal = (await geometry()).terminal;
-  for (const width of [980, 800]) {
-    // Remove the effects of the previous manual drag before capturing the next size.
+  for (const [i, width] of [980, 800].entries()) {
+    // Wide again: the compact layout gives the right-hand pane its wide width back.
     await resize(1440, 900);
+    if (!before && i > 0) {
+      await window.waitForFunction(w => {
+        const pane = document.querySelector(".integrated-terminal")?.closest(".part");
+        return pane && Math.abs(pane.getBoundingClientRect().width - w) <= 2;
+      }, wideTerminal, wait).catch(() => {});
+    }
     const wide = await geometry();
+    if (!before && i > 0) {
+      assert(Math.abs(wide.terminal - wideTerminal) <= 2, `widening the window gives Terminal its wide width back (${wideTerminal} → ${wide.terminal})`);
+    }
     if (wide.terminal !== wideTerminal) {
       await dragTerminal(wide.handle, wideTerminal - wide.terminal);
     }
