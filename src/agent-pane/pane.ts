@@ -641,10 +641,13 @@ export class AgentPane {
 
   /** Opens the open thread's review in a window of its own. */
   popOutReview(): void {
+    // A side chat's review would accept and reject in the thread's own files: it has none.
+    if (this.sideOf) return;
     if (this.state.thread && this.state.review?.files.length) this.host.openReviewWindow?.(this.state.thread, this.cwd, this.state.review);
   }
 
   toggleReview(): void {
+    if (this.sideOf) return;
     this.reviewOpen = !this.reviewOpen;
     if (this.reviewOpen && this.state.thread && this.state.review) this.host.openReview(this.state.thread, this.cwd, this.state.review);
     this.render();

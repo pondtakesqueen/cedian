@@ -255,7 +255,9 @@ export class CedianBlockLayer extends Disposable implements IWorkbenchContributi
 		}));
 		// The pane it is asked beside: it floats clear of that pane's composer, and closes when that
 		// pane moves to another thread (spec §3.7: it reads the thread, it is not a second one).
-		const source = CedianPanes.all.find(p => p.thread === from.thread);
+		// The pane focused last asked (⌘; and /btw both come from it); another showing the thread may be
+		// in a window of its own, measured in that window's frame.
+		const source = [CedianPanes.current, ...CedianPanes.all].find(p => p?.thread === from.thread && p.root.ownerDocument === mainWindow.document);
 		const wire = CedianPanes.wire(this.daemon.client);
 		const pane = new AgentPane(mainWindow.document, wire, host);
 		const scoped = this.contextKeyService.createScoped(pane.root);

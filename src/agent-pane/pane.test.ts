@@ -1287,6 +1287,14 @@ describe("agent pane, from the Mac gate", () => {
     for (const write of ["Accept all", "Accept", "Reject", "Commit", "Review changes", "Open PR"]) expect(buttons(side.pane.root, write)).toEqual([]);
     expect(side.pane.root.querySelector(".review")).toBeNull();
     expect(side.pane.root.querySelector(".ship")).toBeNull();
+    // Nor by its keys (⇧⌘D, Open Review in New Window): the review editor accepts and rejects in the files.
+    const reviews: string[] = [];
+    const keyed = setup({ sideChat: () => {}, openReview: (t: string) => reviews.push(t), openReviewWindow: (t: string) => reviews.push(t) });
+    keyed.pane.side("t-side", pane.sideSource()!);
+    keyed.emit({ kind: "review", thread: "t-side", review });
+    keyed.pane.toggleReview();
+    keyed.pane.popOutReview();
+    expect(reviews).toEqual([]);
     // The thread it is beside still offers them.
     emit({ kind: "review", thread: "t-1", review });
     expect(buttons(pane.root, "Accept all")).toHaveLength(1);
