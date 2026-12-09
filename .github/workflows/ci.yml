@@ -33,7 +33,7 @@ jobs:
   macos-smoke:
     if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     runs-on: macos-26
-    timeout-minutes: 25
+    timeout-minutes: 35
     env:
       npm_config_audit: "false"
     steps:
@@ -87,6 +87,29 @@ jobs:
           node test/smoke/workbench-chrome.mjs "$app" "$shots/compact" --compact
           node test/smoke/sidebar-resize.mjs "$app"
           node test/smoke/transcript-search.mjs "$app"
+      - uses: oven-sh/setup-bun@v2
+      - name: Fetch cedia at the pinned revision
+        # The walk-through runs real cedia on its faux model: no model, no network after this.
+        # The revision is the one the daemon's protocol types follow (script/pin-cedia).
+        run: |
+          rev="$(cat daemon/crates/cedian_protocol/cedia/REV)"
+          git init -q "$RUNNER_TEMP/cedia"
+          git -C "$RUNNER_TEMP/cedia" fetch -q --depth 1 https://github.com/pondtakesqueen/cedia-code "$rev"
+          git -C "$RUNNER_TEMP/cedia" checkout -q FETCH_HEAD
+          (cd "$RUNNER_TEMP/cedia" && bun install --frozen-lockfile)
+          echo "CEDIAN_CEDIA_BIN=$RUNNER_TEMP/cedia/bin/cedia" >> "$GITHUB_ENV"
+      - name: Walk through the agent on cedia's faux model
+        run: |
+          arch="$(uname -m)"
+          [[ "$arch" != "x86_64" ]] || arch=x64
+          app="$RUNNER_TEMP/cedian-smoke/VSCode-darwin-$arch/Cedian.app"
+          node test/smoke/blocks-app.mjs "$app" --shots "$RUNNER_TEMP/cedian-smoke/shots/walkthrough" --theme dark
+      - name: Upload walk-through screenshots
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: walkthrough-shots
+          path: ${{ runner.temp }}/cedian-smoke/shots/walkthrough
 
   license:
     runs-on: ubuntu-latest
