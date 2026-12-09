@@ -85,6 +85,10 @@ export function workbenchColors(appearance: Appearance): Record<string, string> 
     "tab.inactiveBackground": clear,
     "tab.activeForeground": t.text,
     "tab.inactiveForeground": t["text.muted"],
+    // VS Code dims a group's tabs to half when another group has focus, which left an inactive
+    // tab at 2.82:1 (audit 2026-12-09). Muted and faint text instead: 4.5:1 or more in both themes.
+    "tab.unfocusedActiveForeground": t["text.muted"],
+    "tab.unfocusedInactiveForeground": t["text.faint"],
     "tab.border": clear,
     "tab.activeBorderTop": clear,
     "tab.selectedBorderTop": clear,

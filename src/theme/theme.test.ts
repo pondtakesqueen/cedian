@@ -48,6 +48,11 @@ describe("Warm & Lime", () => {
       expect(ratio(c["button.foreground"]!, c["button.background"]!), `${a} button`).toBeGreaterThanOrEqual(4.5);
       expect(ratio(c["activityBarBadge.foreground"]!, c["activityBarBadge.background"]!), `${a} badge`).toBeGreaterThanOrEqual(4.5);
       for (const n of [1, 2, 3]) expect(ratio(c[`editorBracketHighlight.foreground${n}`]!, TOKENS[a].code), `${a} bracket ${n}`).toBeGreaterThanOrEqual(4.5);
+      // Every tab label on the tab strip, a focused group's and another's (audit 2026-12-09: 2.82:1).
+      for (const id of ["tab.activeForeground", "tab.inactiveForeground", "tab.unfocusedActiveForeground", "tab.unfocusedInactiveForeground"]) {
+        expect(c[id], id).toMatch(/^#[0-9A-F]{6}$/i);
+        expect(ratio(c[id]!, c["editorGroupHeader.tabsBackground"]!), `${a} ${id}`).toBeGreaterThanOrEqual(4.5);
+      }
     }
   });
 
