@@ -82,13 +82,18 @@ export async function runInlineEdit(accessor: ServicesAccessor): Promise<void> {
 		// had no content provider, so the diff failed to open ("could not be opened", walk 2026-12-09).
 		URI.from({ scheme: Schemas.inMemory, path: `/cedian-proposed${model.uri.path}`, query: id }),
 	);
-	await editorService.openEditor({
+	const shown = await editorService.openEditor({
 		original: { resource: model.uri },
 		modified: { resource: proposal.uri },
 		label: `${model.uri.path.split('/').pop()} (inline edit)`,
 		options: { pinned: false, selection: { startLineNumber: selection.startLineNumber, startColumn: 1 } },
 	});
+	// The diff's own tab: looking it up by the proposal's URI found nothing (a diff is listed by
+	// its own input), so Accept and Reject left an empty "(inline edit)" tab (walk 2026-12-09).
 	const close = async () => {
+		if (shown?.input && shown.group && !shown.input.isDisposed()) {
+			await shown.group.closeEditor(shown.input);
+		}
 		for (const opened of editorService.findEditors(proposal.uri)) {
 			await editorService.closeEditor(opened);
 		}
