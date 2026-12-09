@@ -74,8 +74,6 @@ export class CedianCompactWorkbench extends Disposable {
 			this.threadsWidth = this.layout.getSize(Parts.SIDEBAR_PART).width;
 		}
 		const step = nextCompactStep(this.state, width, current?.situation);
-		// TEMP(ci-diag): drop before merge.
-		console.log('[cedian-compact]', JSON.stringify({ width, situation: current?.situation, was: this.state, adjust: step.adjust, groups: this.groups.mainPart.count, sizes: this.groups.mainPart.groups.map(g => this.groups.mainPart.getSize(g).width), aux: this.layout.getSize(Parts.AUXILIARYBAR_PART).width, side: this.layout.getSize(Parts.SIDEBAR_PART).width, editor: this.layout.getSize(Parts.EDITOR_PART).width }));
 		this.state = step.state;
 		if (step.adjust === 'chat') {
 			this.sizeChat();
@@ -104,7 +102,6 @@ export class CedianCompactWorkbench extends Disposable {
 		const main = this.groups.mainPart;
 		const explorer = this.layout.getSize(Parts.AUXILIARYBAR_PART);
 		const give = explorerGivesDiff(this.layout.getSize(Parts.EDITOR_PART).width, explorer.width, EXPLORER_MINIMUM);
-		console.log('[cedian-compact] sizeDiff', JSON.stringify({ diff: main.getSize(diff).width, explorer: explorer.width, give })); // TEMP(ci-diag)
 		if (give > 0) {
 			this.layout.setSize(Parts.AUXILIARYBAR_PART, { width: explorer.width - give, height: explorer.height });
 		}
@@ -116,6 +113,5 @@ export class CedianCompactWorkbench extends Disposable {
 		}
 		const size = main.getSize(diff);
 		main.setSize(diff, { width: diffWidthBesideChat(this.layout.getSize(Parts.EDITOR_PART).width, size.width), height: size.height });
-		console.log('[cedian-compact] after', JSON.stringify({ diff: main.getSize(diff).width, aux: this.layout.getSize(Parts.AUXILIARYBAR_PART).width, side: this.layout.getSize(Parts.SIDEBAR_PART).width, editor: this.layout.getSize(Parts.EDITOR_PART).width })); // TEMP(ci-diag)
 	}
 }
