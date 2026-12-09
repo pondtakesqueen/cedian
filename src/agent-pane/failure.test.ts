@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { explainFailure, providerMessage } from "./failure.js";
+import { explainFailure, providerMessage, withoutIds } from "./failure.js";
 
 describe("explainFailure", () => {
   it("says a rejected key in plain words and offers the Models page", () => {
@@ -39,6 +39,18 @@ describe("providerMessage", () => {
   it("reads a JSON body after a prefix, and leaves plain text alone", () => {
     expect(providerMessage('429 {"message":"slow down"}')).toBe("slow down");
     expect(providerMessage("usage limit reached")).toBe("usage limit reached");
+  });
+
+  it("takes out ids a provider writes without a link", () => {
+    expect(providerMessage('{"error":{"message":"Organization org-AbC123xyz has no access to this model."}}')).toBe("Organization [id] has no access to this model.");
+    expect(providerMessage("Workspace wrk_123 is over its limit for acct_9f8e7d.")).toBe("Workspace [id] is over its limit for [id].");
+    expect(withoutIds("billing for jane.doe@example.com on 123e4567-e89b-12d3-a456-426614174000")).toBe("billing for [id] on [id]");
+    expect(withoutIds("request id req8f3k2l9q0w1e2r3t4y5u stopped")).toBe("request id [id] stopped");
+  });
+
+  it("leaves ordinary words, numbers and model names", () => {
+    expect(withoutIds("rate limit of 50 requests per minute reached for claude-sonnet-5-5")).toBe("rate limit of 50 requests per minute reached for claude-sonnet-5-5");
+    expect(withoutIds("prompt is too long: 210000 tokens > 200000 maximum")).toBe("prompt is too long: 210000 tokens > 200000 maximum");
   });
 
   it("cuts a long message to one short line", () => {

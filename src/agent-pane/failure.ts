@@ -78,5 +78,19 @@ export function providerMessage(raw: string): string {
   const sentences = text.replace(/\s+/g, " ").trim().split(/(?<=[.!?])\s+/);
   const kept = sentences.filter((s) => !/https?:\/\//.test(s));
   text = (kept.length ? kept.join(" ") : sentences.join(" ").replace(/https?:\/\/\S+/g, "")).trim();
+  text = withoutIds(text);
   return text.length > 200 ? `${text.slice(0, 199)}…` : text;
+}
+
+/**
+ * `text` with what can name an account taken out, also where it has no link around it: an email,
+ * a UUID, a prefixed id (`org-…`, `acct_…`, `wrk_…`, `user_…`, `proj_…`, `sk-…`), and any long
+ * token of letters and digits. Each becomes "[id]".
+ */
+export function withoutIds(text: string): string {
+  return text
+    .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, "[id]")
+    .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, "[id]")
+    .replace(/\b(?:org|acct|account|wrk|ws|user|usr|proj|project|team|sk|key|cus|sub)[-_][A-Za-z0-9_-]{3,}/gi, "[id]")
+    .replace(/\b(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{20,}\b/g, "[id]");
 }
