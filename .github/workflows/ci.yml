@@ -1,7 +1,10 @@
 name: ci
 
+# A branch is checked by its pull request; a push runs only on main. One run per change, so a
+# required check never has a skipped twin from the push to stand in for it.
 on:
   push:
+    branches: [main]
   pull_request:
 
 # Checks read the code and nothing else.
@@ -31,7 +34,6 @@ jobs:
       - run: npm test
 
   macos-smoke:
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     runs-on: macos-26
     timeout-minutes: 35
     env:
