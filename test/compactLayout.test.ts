@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import {
   COMPACT_WINDOW_WIDTH, diffWidthBesideChat, explorerGivesDiff, INITIAL_COMPACT_STATE,
-  MIN_CHAT_BESIDE_DIFF, nextCompactStep, PREFERRED_DIFF_WIDTH, type CompactSituation, type CompactState,
+  MIN_CHAT_BESIDE_DIFF, nextCompactStep, PREFERRED_CHAT_WIDTH, PREFERRED_DIFF_WIDTH, widthsBack, type CompactSituation, type CompactState,
 } from "../vscode/contrib/cedian/common/compactLayout";
 
 /** The situations a run of layouts sized, in order. */
@@ -24,6 +24,29 @@ describe("compact layout", () => {
   });
   it("sizes afresh after the window was wide again", () => {
     expect(run([[1000, "chat"], [1440, "chat"], [980, "chat"]])).toEqual(["chat", undefined, "chat"]);
+  });
+  it("asks for the wide widths back once when the window is wide again after a sized layout", () => {
+    let state: CompactState = INITIAL_COMPACT_STATE;
+    const restores = ([[1440, "chat"], [1000, "chat"], [1440, "chat"], [1500, "chat"], [1000, undefined], [1440, undefined]] as const).map(([width, situation]) => {
+      const step = nextCompactStep(state, width, situation);
+      state = step.state;
+      return step.restore ?? false;
+    });
+    // Never wide-to-wide, and not after a compact moment that sized nothing.
+    expect(restores).toEqual([false, false, true, false, false, false]);
+  });
+  it("gives the side panes back only what the chat can spare, threads first (review of #165)", () => {
+    const panes = [{ now: 162, wide: 292 }, { now: 170, wide: 292 }];
+    // Just past the compact range the editors have 450 px: 20 to spare beyond the chat.
+    expect(widthsBack(PREFERRED_CHAT_WIDTH + 20, PREFERRED_CHAT_WIDTH, panes)).toEqual([182, 170]);
+    // A diff beside the chat keeps its share too.
+    expect(widthsBack(PREFERRED_CHAT_WIDTH + PREFERRED_DIFF_WIDTH, PREFERRED_CHAT_WIDTH + PREFERRED_DIFF_WIDTH, panes)).toEqual([162, 170]);
+    // A wide window: both back in full, never past their wide widths.
+    expect(widthsBack(1200, PREFERRED_CHAT_WIDTH, panes)).toEqual([292, 292]);
+    // A pane dragged wider than it was keeps its width.
+    expect(widthsBack(1200, PREFERRED_CHAT_WIDTH, [{ now: 320, wide: 292 }])).toEqual([320]);
+    // Editors already narrower than the chat wants: nothing back.
+    expect(widthsBack(300, PREFERRED_CHAT_WIDTH, panes)).toEqual([162, 170]);
   });
   it("treats the compact boundary as compact", () => {
     expect(run([[COMPACT_WINDOW_WIDTH, "chat"], [COMPACT_WINDOW_WIDTH + 1, "chat"]])).toEqual(["chat", undefined]);

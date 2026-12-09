@@ -81,6 +81,22 @@ async function compactWorkbench(electron, window, theme) {
 
   await resize(1440, 900);
   const wideTerminal = (await geometry()).terminal;
+  if (!before) {
+    // Narrow, then wide again with no drag between: the compact layout narrowed the right-hand
+    // pane for the chat, and widening gives it its wide width back (it used to stay narrow).
+    await resize(800, 720);
+    await window.waitForFunction(() => document.querySelector(".cedian-agent-pane.live")?.offsetWidth >= 415, null, wait);
+    const narrowed = (await geometry()).terminal;
+    await resize(1440, 900);
+    await window.waitForFunction(w => {
+      const pane = document.querySelector(".integrated-terminal")?.closest(".part");
+      return pane && Math.abs(pane.getBoundingClientRect().width - w) <= 2;
+    }, wideTerminal, wait).catch(() => {});
+    const regrown = (await geometry()).terminal;
+    console.log(`${theme} 1440→800→1440px: Terminal ${wideTerminal}px → ${narrowed}px → ${regrown}px`);
+    assert(narrowed < wideTerminal, "the compact layout narrows Terminal's pane for the chat");
+    assert(Math.abs(regrown - wideTerminal) <= 2, `widening the window gives Terminal its wide width back (${wideTerminal} → ${regrown})`);
+  }
   for (const width of [980, 800]) {
     // Remove the effects of the previous manual drag before capturing the next size.
     await resize(1440, 900);
