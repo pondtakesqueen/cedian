@@ -94,10 +94,15 @@ mod tests {
             Some(dir.path().join("cua-driver.sock"))
         );
         drop(listener);
-        assert_eq!(
-            driver_socket(dir.path()),
-            None,
-            "a stale socket file is no driver"
-        );
+        // On macOS a socket is made, then marked close-on-exec: a child another test spawns in
+        // between keeps the listener open until it exits (CI, 2026-12-09). Wait that out.
+        let stale = (0..100).any(|_| {
+            let gone = driver_socket(dir.path()).is_none();
+            if !gone {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            gone
+        });
+        assert!(stale, "a stale socket file is no driver");
     }
 }
