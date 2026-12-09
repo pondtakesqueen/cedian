@@ -114,6 +114,7 @@ const { launch } = await import("./app.mjs");
 
 let electron;
 let window;
+const compactLog = [];
 try {
   const launched = await launch(app, {
     "workbench.editor.openSideBySideDirection": "right",
@@ -122,6 +123,8 @@ try {
   const { electronApp } = launched;
   electron = electronApp;
   window = launched.window;
+  // TEMP(ci-diag): the compact layout's decisions, printed on failure.
+  window.on("console", message => { if (message.text().startsWith("[cedian-compact]")) compactLog.push(`${Date.now() % 100000} ${message.text()}`); });
   const wait = { timeout: 15_000 };
   const agent = window.locator(".cedian-agent-pane.live:visible");
   const card = agent.locator(".card.review");
@@ -227,6 +230,7 @@ try {
             diff: width(diff), explorer: width(document.querySelector(".part.auxiliarybar")) };
         });
         console.log(`${width}px diff beside chat: ${JSON.stringify(widths)}`);
+        console.log(compactLog.splice(0).join("\n")); // TEMP(ci-diag)
         if (!before) {
           assert(widths.explorer <= 172, `at ${width}px the diff takes Explorer's width first (Explorer ${widths.explorer}px)`);
           assert(widths.chat >= 280, `at ${width}px the chat stays readable beside the diff (${widths.chat}px)`);
@@ -355,6 +359,7 @@ try {
     }
   }
 } catch (error) {
+  console.error(compactLog.join("\n")); // TEMP(ci-diag)
   if (window && failureScreenshot) {
     try {
       mkdirSync(dirname(failureScreenshot), { recursive: true });
