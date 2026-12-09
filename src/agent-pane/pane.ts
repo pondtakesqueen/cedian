@@ -1246,7 +1246,15 @@ export class AgentPane {
       }
       if (e.key === "Enter" || e.key === "Tab") {
         e.preventDefault();
-        this.take(this.completions[this.picked]!);
+        const picked = this.completions[this.picked]!;
+        // Enter on a / command typed out in full sends it: taking it would change nothing, and a
+        // second Enter was needed (walk 2026-12-09, `/code-review`). An @ file still takes Enter.
+        if (e.key === "Enter" && !e.shiftKey && !e.isComposing && this.token && this.input.value.trimStart().startsWith("/") && accept(this.input.value, this.token, picked).text.trimEnd() === this.input.value.trimEnd()) {
+          this.closePopup();
+          this.send();
+          return;
+        }
+        this.take(picked);
         return;
       }
       if (e.key === "Escape") {
