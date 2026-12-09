@@ -197,11 +197,15 @@ try {
           const label = close.closest(".tab").querySelector(".tab-label");
           return label.getBoundingClientRect().right <= close.getBoundingClientRect().left;
         }), `at ${width}px the tab label ends before its close button`);
-        // Previous/Next Change stay on a compact toolbar with room for them beside the tabs
-        // (980 px); in a narrower group (800 px) they join the other actions in the overflow.
+        // Previous/Next Change stay on a compact toolbar while the group is at least 220 px wide
+        // (patch 0041); in a narrower group they join the other actions in the overflow. The rule
+        // is checked against the group's measured width: how wide a 980 px window leaves the diff
+        // depends on the display and the saved pane sizes, and the CI runner differs from a Mac.
         await waitForDiffLocation(firstChange, secondChange);
         const arrows = await primaryNextChange.isVisible();
-        if (width === 980) assert(arrows, "at 980px Previous/Next Change are on the diff toolbar");
+        const groupWidth = await group.evaluate(el => el.getBoundingClientRect().width);
+        console.log(`at ${width}px the diff group is ${Math.round(groupWidth)} px; arrows on toolbar: ${arrows}`);
+        assert.equal(arrows, groupWidth >= 220, `at ${width}px (group ${Math.round(groupWidth)} px) Previous/Next Change are on the toolbar exactly when the group is at least 220 px`);
         if (arrows) {
           assert(await primaryNextChange.evaluate(receivesClick), `at ${width}px Next Change receives clicks`);
           await primaryNextChange.click(wait);
