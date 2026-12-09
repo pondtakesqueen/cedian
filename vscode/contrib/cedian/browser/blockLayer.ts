@@ -253,16 +253,21 @@ export class CedianBlockLayer extends Disposable implements IWorkbenchContributi
 		const host = this.instantiation.invokeFunction(accessor => createPaneHost(accessor, this.workspace.getWorkspace().folders[0], {
 			reviewGroup: () => this.editorGroups.mainPart.activeGroup,
 		}));
+		// The pane it is asked beside: it floats clear of that pane's composer, and closes when that
+		// pane moves to another thread (spec §3.7: it reads the thread, it is not a second one).
+		const source = CedianPanes.all.find(p => p.thread === from.thread);
 		const wire = CedianPanes.wire(this.daemon.client);
 		const pane = new AgentPane(mainWindow.document, wire, host);
 		const scoped = this.contextKeyService.createScoped(pane.root);
 		const listed = CedianPanes.add(pane, scoped);
 		const bar = connectionBar(pane.root, this.daemon.client);
+		let offSource = () => { };
 		const block = new AgentBlock({
 			pane,
 			onAny: listener => wire.onAny(listener),
 			side: true,
 			release: () => {
+				offSource();
 				bar.dispose();
 				listed.dispose();
 				scoped.dispose();
@@ -272,8 +277,18 @@ export class CedianBlockLayer extends Disposable implements IWorkbenchContributi
 			},
 		});
 		pane.side(thread, from, text);
-		// Bottom left: the Browser block rests bottom right and a floating thread top right.
-		this.layer.float(block, { corner: 'bl', width: 400, height: 480 });
+		// Bottom left by choice (the Browser block rests bottom right and a floating thread top right),
+		// but never over the composer of the thread it is beside.
+		const composer = source?.composer.closest('.composer');
+		const at = this.layer.clearCorner({ width: 400, height: 480 }, composer ? [composer] : [], ['bl', 'br', 'tl', 'tr']);
+		this.layer.float(block, { corner: at.corner, width: at.size.width, height: at.size.height });
+		if (source) {
+			offSource = source.onThread(now => {
+				if (now !== from.thread && this.layer.has('side')) {
+					this.layer.close('side');
+				}
+			});
+		}
 		block.focus();
 	}
 

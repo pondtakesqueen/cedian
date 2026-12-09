@@ -7,7 +7,7 @@ import { closing, opening } from "./motion.js";
 import { button, el } from "../dom/el.js";
 import { moveBlock, type Block, type BlockState } from "./block.js";
 import type { Floating } from "./layout.js";
-import { arrange, fan, fit, GAP, place, PIP_SIZE, resized, settle, sideOf, step, velocityOf, type Point, type Rect, type Rest, type Size } from "./pip.js";
+import { arrange, clearOf, fan, fit, GAP, place, PIP_SIZE, resized, settle, sideOf, step, velocityOf, type Corner, type Point, type Rect, type Rest, type Size } from "./pip.js";
 
 /** The height of a floating block's header, where it is dragged from. */
 export const HEAD = 30;
@@ -113,6 +113,19 @@ export class BlockLayer {
   /** The blocks floating now, in the order they were floated, as `desktop.layout` keeps them. */
   floating(): Floating[] {
     return this.pips.filter((p) => !p.block.throwaway).map((p) => ({ kind: p.block.kind, ...(p.block.id ? { id: p.block.id } : {}), ...p.rest, width: p.size.width, height: p.size.height }));
+  }
+
+  /**
+   * Where a block of `size` floats so it covers none of `avoid` (elements drawn in the window, such
+   * as the composer a side chat is asked beside): a corner from `prefer`, and the size it fits at.
+   */
+  clearCorner(size: Size, avoid: readonly Element[], prefer?: readonly Corner[]): { corner: Corner; size: Size } {
+    const at = this.root.getBoundingClientRect();
+    const rects: Rect[] = avoid
+      .map((e) => e.getBoundingClientRect())
+      .filter((r) => r.width > 0 && r.height > 0)
+      .map((r) => ({ x: r.left - at.left, y: r.top - at.top, width: r.width, height: r.height }));
+    return clearOf(size, this.frame, rects, prefer);
   }
 
   has(kind: string): boolean {

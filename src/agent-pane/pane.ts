@@ -256,6 +256,8 @@ export class AgentPane {
   private chat = false;
   /** In a side chat: the thread it was copied from, its title, and the folder it works in. */
   private sideOf?: SideSource;
+  private readonly threadListeners = new Set<(thread: string | undefined) => void>();
+  private toldThread?: string;
 
   private readonly header: HTMLElement;
   private floatingHeader?: HTMLElement;
@@ -471,6 +473,21 @@ export class AgentPane {
       this.typed();
       this.send();
     }
+  }
+
+  /**
+   * Calls `listener` with the thread this pane shows each time it moves to another (none for a
+   * new thread); a side chat on the old one closes then (spec §3.7).
+   */
+  onThread(listener: (thread: string | undefined) => void): () => void {
+    this.threadListeners.add(listener);
+    return () => this.threadListeners.delete(listener);
+  }
+
+  private tellThread(): void {
+    if (this.state.thread === this.toldThread) return;
+    this.toldThread = this.state.thread;
+    for (const l of [...this.threadListeners]) l(this.toldThread);
   }
 
   // ---- actions (the keybinding layer calls these) ----
@@ -1250,6 +1267,7 @@ export class AgentPane {
   // ---- drawing ----
 
   private render(conversationOnly = false): void {
+    this.tellThread();
     if (this.hidden) {
       this.stale = true;
       return;
@@ -1564,23 +1582,26 @@ export class AgentPane {
       parts.push(this.itemsView.update(items));
       if (!this.state.caught) parts.push(el(d, "div", "small loading", "Loading thread…"));
     }
-    if (this.state.review && this.state.review.files.length > 0 && !isRunning(this.state)) parts.push(this.reviewCard(this.state.review));
+    // A side chat is read-only (spec §3.7): the cards that accept, reject, commit or open a PR
+    // belong to the thread it is beside, not to it.
+    const writes = !this.sideOf;
+    if (writes && this.state.review && this.state.review.files.length > 0 && !isRunning(this.state)) parts.push(this.reviewCard(this.state.review));
     if (this.state.thread) {
       // The project chat's threads, or an ordinary thread's sub-threads.
       const cards = this.chat ? chatCards(this.threads, this.state.thread) : subthreadCards(this.threads, this.state.thread);
       if (cards.length) parts.push(this.threadCards(cards, this.chat));
     }
-    if (this.turn.files.length && !isRunning(this.state)) parts.push(this.turnCard());
+    if (writes && this.turn.files.length && !isRunning(this.state)) parts.push(this.turnCard());
     if (this.state.notes?.comments.length) parts.push(this.commentsCard(this.state.notes.comments));
     if (this.state.notes?.reviewing || this.state.notes?.review) parts.push(this.codeReviewCard());
     if (this.state.preview) parts.push(this.renderPreview(this.state.preview));
     else this.previewCard = undefined;
     // A commit started from the Git card shows here too, with or without a review.
-    if (this.shipShown()) parts.push(this.shipCard());
-    if (this.gitOpen && this.state.thread) parts.push(this.gitCard());
+    if (writes && this.shipShown()) parts.push(this.shipCard());
+    if (writes && this.gitOpen && this.state.thread) parts.push(this.gitCard());
     if (this.prsOpen) parts.push(this.prsCard());
     if (this.issues) parts.push(this.issuesCard(this.issues));
-    if (this.state.thread && this.pr && typeof this.pr === "object") parts.push(this.prCard(this.pr));
+    if (writes && this.state.thread && this.pr && typeof this.pr === "object") parts.push(this.prCard(this.pr));
     if (this.rewinding && this.rewinding.thread === this.state.thread) parts.push(this.rewindCard(this.rewinding));
     if (this.state.error) parts.push(el(d, "div", "error bad", this.state.error));
     setChildren(this.log, parts);

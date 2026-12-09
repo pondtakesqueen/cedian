@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { arrange, fan, FAN_HEIGHT, FAN_SHOWN, FAN_TILT, fit, GAP, nativePageShown, nearest, place, PIP_MIN, resized, settle, sideOf, STASH_TAB, step, velocityOf, type Card } from "./pip.js";
+import { arrange, clearOf, fan, FAN_HEIGHT, FAN_SHOWN, FAN_TILT, fit, GAP, nativePageShown, nearest, place, PIP_MIN, resized, settle, sideOf, STASH_TAB, step, velocityOf, type Card } from "./pip.js";
 
 const frame = { width: 1200, height: 800 };
 const size = { width: 400, height: 300 };
@@ -187,5 +187,37 @@ describe("a floating Browser's native page (drawn above the window, never clippe
     expect(nativePageShown({ left: 10, top: 10, width: 0, height: 300 }, win, false)).toBe(false);
     expect(nativePageShown({ left: 1500, top: 10, width: 440, height: 300 }, win, false)).toBe(false);
     expect(nativePageShown({ left: -500, top: 10, width: 440, height: 300 }, win, false)).toBe(false);
+  });
+});
+
+describe("a side chat clear of the composer it is asked beside", () => {
+  const frame = { width: 1440, height: 900 };
+  const size = { width: 400, height: 480 };
+
+  test("rests in the first corner that covers nothing", () => {
+    // The thread docked left: its composer along the bottom left.
+    const composer = { x: 0, y: 760, width: 420, height: 140 };
+    expect(clearOf(size, frame, [composer], ["bl", "br", "tl", "tr"])).toEqual({ corner: "br", size });
+  });
+
+  test("keeps the corner asked for when nothing is in the way", () => {
+    expect(clearOf(size, frame, [], ["bl", "br"])).toEqual({ corner: "bl", size });
+  });
+
+  test("a composer across the whole bottom cuts it down to rest above it", () => {
+    const narrow = { width: 720, height: 600 };
+    const composer = { x: 0, y: 460, width: 720, height: 140 };
+    const got = clearOf(size, narrow, [composer], ["bl", "br", "tl", "tr"]);
+    expect(got.corner).toBe("tl");
+    expect(got.size.height).toBe(460 - 2 * GAP);
+    const at = place({ corner: got.corner }, got.size, narrow);
+    expect(at.y + at.height).toBeLessThanOrEqual(composer.y);
+  });
+
+  test("never cuts below the least height: with no room, the first corner as is", () => {
+    const tiny = { width: 720, height: 400 };
+    const composer = { x: 0, y: 150, width: 720, height: 250 };
+    expect(clearOf(size, tiny, [composer], ["bl", "br"])).toEqual({ corner: "bl", size });
+    expect(PIP_MIN.height).toBeGreaterThan(150 - 2 * GAP);
   });
 });
