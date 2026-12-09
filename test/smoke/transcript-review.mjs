@@ -160,6 +160,7 @@ try {
   const notes = window.getByRole("tab", { name: /notes.txt \(review\)/ });
   const group = window.locator(".editor-group-container").filter({ has: notes });
   const primaryNextChange = group.locator(".editor-actions .codicon-diff-editor-next-change");
+  const primaryPreviousChange = group.locator(".editor-actions .codicon-diff-editor-previous-change");
   const waitForDiffLocation = (visibleText, hiddenText) => window.waitForFunction(({ visibleText, hiddenText }) => {
     const editor = document.querySelector(".editor-group-container.active .monaco-diff-editor .editor.modified");
     const viewport = editor?.querySelector(".monaco-scrollable-element.editor-scrollable")?.getBoundingClientRect();
@@ -196,11 +197,39 @@ try {
           const label = close.closest(".tab").querySelector(".tab-label");
           return label.getBoundingClientRect().right <= close.getBoundingClientRect().left;
         }), `at ${width}px the tab label ends before its close button`);
-        await primaryNextChange.waitFor({ ...wait, state: "hidden" });
+        // Previous/Next Change stay on a compact toolbar with room for them beside the tabs
+        // (980 px); in a narrower group (800 px) they join the other actions in the overflow.
         await waitForDiffLocation(firstChange, secondChange);
+        const arrows = await primaryNextChange.isVisible();
+        if (width === 980) assert(arrows, "at 980px Previous/Next Change are on the diff toolbar");
+        if (arrows) {
+          assert(await primaryNextChange.evaluate(receivesClick), `at ${width}px Next Change receives clicks`);
+          await primaryNextChange.click(wait);
+          await waitForDiffLocation(secondChange, firstChange);
+          await primaryPreviousChange.click(wait);
+          await waitForDiffLocation(firstChange, secondChange);
+        }
         await overflow.click(wait);
-        await window.getByRole("menu").getByText("Next Change", { exact: true }).click(wait);
-        await waitForDiffLocation(secondChange, firstChange);
+        const menuNext = window.getByRole("menu").getByText("Next Change", { exact: true });
+        assert.equal(await menuNext.count(), arrows ? 0 : 1, "Next Change is either on the toolbar or in the overflow, once");
+        if (arrows) await window.keyboard.press("Escape");
+        else await menuNext.click(wait);
+        if (!arrows) await waitForDiffLocation(secondChange, firstChange);
+        const widths = await window.evaluate(() => {
+          const width = el => Math.round(el?.getBoundingClientRect().width ?? 0);
+          const diff = [...document.querySelectorAll(".editor-group-container")].find(el => el.querySelector(".monaco-diff-editor"));
+          return { threads: width(document.querySelector(".part.sidebar")), chat: width(document.querySelector(".cedian-agent-pane.live")),
+            diff: width(diff), explorer: width(document.querySelector(".part.auxiliarybar")) };
+        });
+        console.log(`${width}px diff beside chat: ${JSON.stringify(widths)}`);
+        if (!before) {
+          assert(widths.explorer <= 172, `at ${width}px the diff takes Explorer's width first (Explorer ${widths.explorer}px)`);
+          assert(widths.chat >= 280, `at ${width}px the chat stays readable beside the diff (${widths.chat}px)`);
+        }
+        if (arrows) {
+          await primaryNextChange.click(wait);
+          await waitForDiffLocation(secondChange, firstChange);
+        }
 
         await readme.click(wait);
         await tab("README.md (review)").waitFor(wait);
@@ -226,7 +255,6 @@ try {
       await card.getByRole("button", { name: "notes.txt", exact: true }).click(wait);
       const selected = tab("notes.txt (review)");
       await selected.waitFor(wait);
-      await primaryNextChange.waitFor({ ...wait, state: "hidden" });
       const expandedWidth = await resize(1440, true);
       assert(expandedWidth > 800, "the native window expanded beyond the compact test width");
       await settleLayout();
