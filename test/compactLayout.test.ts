@@ -40,11 +40,13 @@ describe("compact layout", () => {
 });
 
 describe("a diff beside the chat", () => {
-  it("takes from Explorer what it needs, down to Explorer's minimum", () => {
-    expect(explorerGivesDiff(214, 262, 170)).toBe(92);
-    expect(explorerGivesDiff(300, 262, 170)).toBe(PREFERRED_DIFF_WIDTH - 300);
-    expect(explorerGivesDiff(400, 262, 170)).toBe(0);
-    expect(explorerGivesDiff(100, 160, 170)).toBe(0);
+  it("takes from Explorer what the editor part needs for chat and diff, down to Explorer's minimum", () => {
+    const both = MIN_CHAT_BESIDE_DIFF + PREFERRED_DIFF_WIDTH;
+    // The runner's 980 px window: editor 500, Explorer 256 gives all it has above 170.
+    expect(explorerGivesDiff(500, 256, 170)).toBe(86);
+    expect(explorerGivesDiff(both - 40, 262, 170)).toBe(40);
+    expect(explorerGivesDiff(both + 10, 262, 170)).toBe(0);
+    expect(explorerGivesDiff(400, 160, 170)).toBe(0);
   });
   it("leaves the chat its minimum and never shrinks the diff", () => {
     expect(diffWidthBesideChat(900, 300)).toBe(PREFERRED_DIFF_WIDTH);
