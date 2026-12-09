@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
+import { setTimeout as pause } from "node:timers/promises";
 
 const [app, output, ...modes] = process.argv.slice(2);
 if (!app || !output) throw new Error("Pass the Cedian bundle and screenshot directory.");
@@ -103,6 +104,16 @@ async function compactWorkbench(electron, window, theme) {
       if (width === 800) assert.equal(initial.titleLines, 2, "a long thread title gets two readable lines");
       await resize(width, 730);
       assert.equal(expanded.terminal, (await geometry()).terminal, "a height-only resize keeps the manual Terminal width");
+      // A small width change inside the compact range is not a new compact layout: the divider
+      // the person dragged stays where they left it (audit 2026-12-09).
+      for (const nudge of [4, -4]) {
+        await resize(width + nudge, 730);
+        await pause(300);
+        const nudged = await geometry();
+        assert(Math.abs(nudged.terminal - expanded.terminal) <= 6,
+          `a ${nudge > 0 ? "wider" : "narrower"} window by 4px keeps the manual Terminal width (${expanded.terminal} → ${nudged.terminal})`);
+        assert(nudged.agent < initial.agent - 30, `a 4px width change keeps the dragged chat width (${expanded.agent} → ${nudged.agent})`);
+      }
     }
   }
 }
