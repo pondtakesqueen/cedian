@@ -74,6 +74,19 @@ jobs:
           path: ${{ runner.temp }}/cedian-smoke/failures/diff-tabs.png
           if-no-files-found: warn
           retention-days: 7
+      # Model-free smokes against fixture daemons or the bundled daemon with no cedia:
+      # chrome in both themes, the compact layout (a dragged divider survives a resize),
+      # the sidebar's drag-to-hide, and thread search across projects.
+      - name: Test workbench chrome, compact layout, sidebar and search
+        run: |
+          arch="$(uname -m)"
+          [[ "$arch" != "x86_64" ]] || arch=x64
+          app="$RUNNER_TEMP/cedian-smoke/VSCode-darwin-$arch/Cedian.app"
+          shots="$RUNNER_TEMP/cedian-smoke/shots"
+          node test/smoke/workbench-chrome.mjs "$app" "$shots/chrome"
+          node test/smoke/workbench-chrome.mjs "$app" "$shots/compact" --compact
+          node test/smoke/sidebar-resize.mjs "$app"
+          node test/smoke/transcript-search.mjs "$app"
 
   license:
     runs-on: ubuntu-latest
