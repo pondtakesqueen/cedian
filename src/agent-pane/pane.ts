@@ -475,6 +475,11 @@ export class AgentPane {
     }
   }
 
+  /** Whether this pane is a side chat: it stays on its thread, so the thread list never steers it. */
+  get isSide(): boolean {
+    return this.sideOf !== undefined;
+  }
+
   /**
    * Calls `listener` with the thread this pane shows each time it moves to another (none for a
    * new thread); a side chat on the old one closes then (spec §3.7).

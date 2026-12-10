@@ -148,6 +148,16 @@ try {
     // It shows the main thread's history.
     const sideLog = await side.locator(".log").textContent().catch(() => "");
     check("side chat shows the thread so far", sideLog.includes("MAIN-DONE"));
+    // It floats clear of the composer the main thread types in, and changes nothing itself.
+    const overlap = await window.evaluate(() => {
+      const a = document.querySelector('.cedian-pip[data-kind="side"]')?.getBoundingClientRect();
+      const b = [...document.querySelectorAll(".cedian-agent-pane .composer")].find((c) => !c.closest(".cedian-pip") && c.offsetParent)?.getBoundingClientRect();
+      if (!a || !b) return null;
+      return Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+    });
+    check("side chat leaves the main composer uncovered", overlap === 0, overlap);
+    const writes = await side.getByRole("button", { name: /^(Commit|Open PR|Accept|Accept all|Reject|Undo)$/ }).count();
+    check("side chat offers no Commit, Accept, Reject or Undo", writes === 0, writes);
     await side.locator(".composer textarea").fill(`${SIDE}: what did it say?`);
     await side.locator(".composer textarea").press("Enter");
     const sideAnswered = await window.waitForFunction(() => (document.querySelector('.cedian-pip[data-kind="side"] .log')?.textContent ?? "").split("MAIN-DONE").length > 2, null, { timeout: 60_000 }).then(() => true, () => false);
@@ -176,8 +186,16 @@ try {
   if (btw) {
     const answered = await window.waitForFunction(() => (document.querySelector('.cedian-pip[data-kind="side"] .log')?.textContent ?? "").split("MAIN-DONE").length > 2, null, { timeout: 60_000 }).then(() => true, () => false);
     check("/btw asks its question", answered);
-    await pip("side").locator(".pip-close").click();
-    await pip("side").waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
+    // Going to another thread in the main pane closes the side chat asked beside this one.
+    await window.getByRole("button", { name: "New thread", exact: true }).first().click();
+    const closedOnSwitch = await pip("side").waitFor({ state: "detached", timeout: 5000 }).then(() => true, () => false);
+    check("side chat closes when the main pane leaves its thread", closedOnSwitch);
+    if (!closedOnSwitch) {
+      await pip("side").locator(".pip-close").click();
+      await pip("side").waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
+    }
+    await window.locator(".cedian-thread-list").getByRole("button", { name: new RegExp(MAIN) }).first().click();
+    await pane.locator(".log").getByText("MAIN-DONE", { exact: false }).first().waitFor({ timeout: 10_000 }).catch(() => {});
   }
 
   // ---- a floating thread and a floating Browser ----
