@@ -30,6 +30,7 @@ use crate::{
     review::{Changes, decide},
     run::{Run, RunId, watch},
     seen::Seen,
+    settings_health::{Health, SettingsHealth},
     thread_store::ThreadStore,
     thread_watch::{Fingerprints, fingerprint},
     transcript_search::{SearchJob, SearchQueue},
@@ -85,6 +86,8 @@ pub struct Daemon {
     previews: ThreadStore<Option<cedian_wire::PreviewEvidence>>,
     /// The threads directories windows show, as last listed.
     prints: Fingerprints,
+    /// Whether cedia's settings file reads, as last looked at.
+    settings_health: SettingsHealth,
     seen: Seen,
     /// Queued threads this daemon has started, by project slug and id, so a slow first run
     /// is not started twice.
@@ -167,6 +170,7 @@ impl Daemon {
             notes: ThreadStore::new(state_dir, "notes"),
             previews: ThreadStore::new(state_dir, "preview-evidence"),
             prints: Fingerprints::default(),
+            settings_health: SettingsHealth::default(),
             seen: Seen::new(state_dir),
             started: HashSet::new(),
             schedules: background::Schedules::default(),
@@ -316,6 +320,9 @@ impl Daemon {
             },
         );
         self.send(id, self.choices.clone());
+        if let Some(problem) = self.settings_health.broken().map(str::to_owned) {
+            self.settings_error(id, problem);
+        }
         id
     }
 
@@ -564,6 +571,27 @@ impl Daemon {
                 (slug, dir)
             })
             .collect()
+    }
+
+    /// Tells every window when cedia's settings file stops reading, and when it reads again
+    /// (the settings it holds then, which drop the warning).
+    pub fn check_settings(&mut self) {
+        let path = settings_path(&self.home);
+        let clients: Vec<ClientId> = self.clients.keys().copied().collect();
+        match self.settings_health.look(&path) {
+            Some(Health::Broken(problem)) => {
+                for id in clients {
+                    self.settings_error(id, problem.clone());
+                }
+            }
+            Some(Health::Fixed) => {
+                let result = read_desktop(&path);
+                if let Some(&id) = clients.first() {
+                    self.updated_desktop(id, path, result);
+                }
+            }
+            None => {}
+        }
     }
 
     /// Refreshes each project whose threads directory changed since it was last listed.

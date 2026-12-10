@@ -35,6 +35,7 @@ mod review;
 mod run;
 mod seen;
 mod server;
+mod settings_health;
 mod shell_env;
 mod thread_store;
 mod thread_watch;
